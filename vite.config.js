@@ -29,6 +29,8 @@ export default defineConfig({
                 the_dropper: resolve(__dirname, 'the-dropper/index.html'),
                 zombie_game: resolve(__dirname, 'zombie-game/index.html'),
                 whatsapp_reader: resolve(__dirname, 'whatsapp-reader/index.html'),
+                oficina: resolve(__dirname, 'oficina/index.html'),
+                dickifier: resolve(__dirname, 'dickifier/index.html'),
             }
         }
     },
@@ -36,6 +38,17 @@ export default defineConfig({
 		allowedHosts: true
     },
 	server: {
-        allowedHosts: true
+        allowedHosts: true,
+        proxy: {
+            '/officehub': {
+                target: 'http://localhost:5190',
+                ws: true,
+                changeOrigin: true
+            },
+            '/api/office': {
+                target: 'http://localhost:5190',
+                changeOrigin: true
+            }
+        }
     }
 });

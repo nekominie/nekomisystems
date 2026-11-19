@@ -781,90 +781,114 @@ onBeforeUnmount(() => {
     class="reader-view"
     :class="{ 'reader-view--fullscreen': isFullscreen }"
   >
-    <div class="reader-view__sidebar">
-      <div class="reader-panel">
-        <button type="button" class="ink-button ink-button--ghost" @click="emit('backToLibrary')">
+    <!-- Left Reader Control Sidebar -->
+    <aside class="reader-view__sidebar">
+      <!-- Back Button -->
+      <div class="reader-panel reader-panel--nav">
+        <button type="button" class="btn-ghost reader-back-btn" @click="emit('backToLibrary')">
           <i class="bi bi-arrow-left"></i>
-          Regresar a tomos
+          <span>VOLVER A LA BIBLIOTECA</span>
         </button>
       </div>
 
-      <div class="reader-panel">
-        <span class="view-label">{{ readerContextLabel }}</span>
-        <h3>{{ readerHeadline }}</h3>
-        <p style="overflow-y: auto; max-height: 165px;">{{ readerSummary }}</p>
-        <small class="reader-gesture-hint">
-          {{ readerHint }}
-        </small>
+      <!-- Current Chapter Context -->
+      <div class="reader-panel reader-panel--info">
+        <div class="reader-panel__badge-row">
+          <span class="view-label">{{ readerContextLabel }}</span>
+          <span class="reader-panel__status-pill">LEYENDO</span>
+        </div>
+        <h3 class="reader-panel__title">{{ readerHeadline }}</h3>
+        <p class="reader-panel__summary">{{ readerSummary }}</p>
+        <div class="reader-gesture-hint">
+          <i class="bi bi-keyboard"></i>
+          <span>{{ readerHint }}</span>
+        </div>
       </div>
 
+      <!-- Controls & Mode Selector -->
       <div class="reader-panel reader-panel--controls">
-        <label>
-          <span>Tomo</span>
-          <select v-model="selectedVolumeId">
-            <option v-for="volume in project.volumes" :key="volume.id" :value="volume.id">
-              {{ volume.title }}
-            </option>
-          </select>
-        </label>
+        <div class="reader-control-group">
+          <label class="reader-field">
+            <span class="reader-field__label">TOMO ACTIVO</span>
+            <div class="reader-field__select-wrap">
+              <select v-model="selectedVolumeId" class="reader-select">
+                <option v-for="volume in project.volumes" :key="volume.id" :value="volume.id">
+                  {{ volume.title }} — {{ volume.era }}
+                </option>
+              </select>
+              <i class="bi bi-chevron-down reader-field__arrow"></i>
+            </div>
+          </label>
 
-        <label>
-          <span>Capitulo</span>
-          <select v-model="selectedChapterId">
-            <option
-              v-for="chapter in selectableChapters"
-              :key="chapter.id"
-              :value="chapter.id"
-            >
-              {{ chapter.title }} - {{ chapter.subtitle }}
-            </option>
-          </select>
-        </label>
-
-        <div class="toggle-row">
-          <button
-            type="button"
-            class="toggle-chip"
-            :class="{ 'toggle-chip--active': displayMode === 'single' }"
-            @click="displayMode = 'single'"
-          >
-            1 pagina
-          </button>
-          <button
-            type="button"
-            class="toggle-chip"
-            :class="{ 'toggle-chip--active': displayMode === 'spread' }"
-            @click="displayMode = 'spread'"
-          >
-            Libro 3D
-          </button>
-          <button
-            type="button"
-            class="toggle-chip"
-            :class="{ 'toggle-chip--active': displayMode === 'cascade' }"
-            @click="displayMode = 'cascade'"
-          >
-            Cascada
-          </button>
+          <label class="reader-field">
+            <span class="reader-field__label">CAPÍTULO</span>
+            <div class="reader-field__select-wrap">
+              <select v-model="selectedChapterId" class="reader-select">
+                <option
+                  v-for="chapter in selectableChapters"
+                  :key="chapter.id"
+                  :value="chapter.id"
+                >
+                  {{ chapter.title }}: {{ chapter.subtitle }}
+                </option>
+              </select>
+              <i class="bi bi-chevron-down reader-field__arrow"></i>
+            </div>
+          </label>
         </div>
 
+        <!-- Mode segmented switcher -->
+        <div class="reader-mode-selector">
+          <span class="reader-field__label">MODO DE VISUALIZACIÓN</span>
+          <div class="reader-mode-tabs">
+            <button
+              type="button"
+              class="reader-mode-tab"
+              :class="{ 'reader-mode-tab--active': displayMode === 'single' }"
+              @click="displayMode = 'single'"
+            >
+              <i class="bi bi-file-earmark"></i>
+              <span>1 Pág</span>
+            </button>
+            <button
+              type="button"
+              class="reader-mode-tab"
+              :class="{ 'reader-mode-tab--active': displayMode === 'spread' }"
+              @click="displayMode = 'spread'"
+            >
+              <i class="bi bi-book-half"></i>
+              <span>Libro 3D</span>
+            </button>
+            <button
+              type="button"
+              class="reader-mode-tab"
+              :class="{ 'reader-mode-tab--active': displayMode === 'cascade' }"
+              @click="displayMode = 'cascade'"
+            >
+              <i class="bi bi-distribute-vertical"></i>
+              <span>Cascada</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Telemetry Stats -->
         <div class="reader-stats">
-          <article>
-            <span>Publicacion</span>
-            <strong>{{ statsPublishDate }}</strong>
+          <article class="reader-stats__tile">
+            <span class="reader-stats__label">PUBLICACIÓN</span>
+            <strong class="reader-stats__value">{{ statsPublishDate }}</strong>
           </article>
-          <article>
-            <span>{{ statsPageLabel }}</span>
-            <strong>{{ statsPageCount }}</strong>
+          <article class="reader-stats__tile">
+            <span class="reader-stats__label">{{ statsPageLabel }}</span>
+            <strong class="reader-stats__value">{{ statsPageCount }}</strong>
           </article>
         </div>
       </div>
+    </aside>
 
-    </div>
-
+    <!-- Reader Stage Area -->
     <div class="reader-view__stage">
-
       <div class="reader-viewport-shell">
+        <!-- Main Book Viewport Content -->
         <div ref="viewportContentRef" class="reader-viewport-content">
           <ImmersiveBook
             v-if="displayMode === 'single'"
@@ -894,25 +918,15 @@ onBeforeUnmount(() => {
           />
         </div>
 
+        <!-- Floating HUD Viewport Controls -->
         <div class="reader-viewport-controls">
-          
-          <button
-            v-if="hasDiscretePageNavigation"
-            ref="drawerToggleRef"
-            type="button"
-            class="chrome-button reader-edge-control reader-edge-control--bottom-right reader-label" style=""
-            @click="thumbnailsOpen = !thumbnailsOpen"
-          >
-            <i class="bi" :class="thumbnailsOpen ? 'bi-chevron-down' : 'bi-chevron-up'"></i>
-            <span>{{ toggleDrawerLabel }}</span>
-          </button>
-
-          <div class="reader-edge-container reader-edge-control--top-right">
+          <!-- Top Right Controls (Zoom, Fullscreen) -->
+          <div class="reader-hud-top-right">
             <button
               type="button"
-              class="chrome-button reader-edge-control reader-label"
+              class="reader-hud-btn"
+              title="Restablecer nivel de zoom"
               @click="resetReaderZoom"
-              style="gap: 0 !important;"
             >
               <i class="bi bi-aspect-ratio"></i>
               <span>{{ resetZoomLabel }}</span>
@@ -920,59 +934,82 @@ onBeforeUnmount(() => {
 
             <button
               type="button"
-              class="chrome-button reader-edge-control eader-label"
-              style="gap: 0 !important;"
+              class="reader-hud-btn"
+              :title="isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'"
               @click="toggleReaderFullscreen"
             >
               <i class="bi" :class="isFullscreen ? 'bi-fullscreen-exit' : 'bi-arrows-fullscreen'"></i>
               <span>{{ fullscreenLabel }}</span>
             </button>
-
           </div>
 
-          <div v-if="hasDiscretePageNavigation" class="book-stage__counter reader-edge-control--bottom-left" style="display: flex; gap: 8px; align-items: center; justify-content: center; overflow: hidden;">
-            <span>Pag</span>
-            
-            <strong>{{ toolbarCurrent}} / {{ toolbarTotal }}</strong>
-            
-            <button
-              type="button"
-              class="reader-edge-control" style="position: unset !important; cursor: pointer; border: 0; background: none; backdrop-filter: unset !important; box-shadow: unset !important; display: none;"
-              @click="thumbnailsOpen = !thumbnailsOpen"
-            >
-              <i class="bi" :class="thumbnailsOpen ? 'bi-chevron-down' : 'bi-chevron-up'" style=""></i>
-            </button>
-            
-            <div class="reader-toolbar__track" style="bottom:0; position: absolute; width: 100%; border-radius: 0;">
-              <div class="reader-toolbar__fill" :style="{ width: `${progressFill}%` }"></div>
+          <!-- Bottom Left: Page Counter & Progress Track -->
+          <div v-if="hasDiscretePageNavigation" class="reader-hud-counter">
+            <div class="reader-hud-counter__info">
+              <span class="reader-hud-counter__lbl">PÁGINA</span>
+              <strong class="reader-hud-counter__num">{{ toolbarCurrent }} / {{ toolbarTotal }}</strong>
+            </div>
+            <div class="reader-hud-counter__track">
+              <div class="reader-hud-counter__fill" :style="{ width: `${progressFill}%` }"></div>
             </div>
           </div>
 
+          <!-- Bottom Right: Drawer Toggle -->
+          <button
+            v-if="hasDiscretePageNavigation"
+            ref="drawerToggleRef"
+            type="button"
+            class="reader-hud-btn reader-hud-drawer-toggle"
+            :title="thumbnailsOpen ? 'Ocultar miniaturas' : 'Mostrar miniaturas'"
+            @click="thumbnailsOpen = !thumbnailsOpen"
+          >
+            <i class="bi" :class="thumbnailsOpen ? 'bi-chevron-down' : 'bi-grid-3x2-gap'"></i>
+            <span>{{ toggleDrawerLabel }}</span>
+          </button>
+
+          <!-- Side Navigation Arrows (RTL aware) -->
           <button
             v-if="hasDiscretePageNavigation"
             type="button"
-            class="chrome-button reader-edge-control reader-edge-control--nav reader-edge-control--left"
+            class="reader-nav-arrow reader-nav-arrow--left"
             :disabled="!canGoForward"
+            title="Avanzar (Siguiente página en RTL)"
             @click="goForward"
           >
             <i class="bi bi-chevron-left"></i>
-            <span style="display: none;">Siguiente</span>
           </button>
 
           <button
             v-if="hasDiscretePageNavigation"
             type="button"
-            class="chrome-button reader-edge-control reader-edge-control--nav reader-edge-control--right"
+            class="reader-nav-arrow reader-nav-arrow--right"
             :disabled="!canGoBack"
+            title="Retroceder (Página anterior en RTL)"
             @click="goBack"
           >
-            <span style="display: none;">Anterior</span>
             <i class="bi bi-chevron-right"></i>
           </button>
         </div>
 
+        <!-- Bottom Thumbnails Drawer -->
         <transition v-if="hasDiscretePageNavigation" name="thumb-drawer">
           <div v-show="thumbnailsOpen" ref="thumbDrawerRef" class="thumb-drawer">
+            <div class="thumb-drawer__header">
+              <span class="thumb-drawer__label">
+                <i class="bi bi-images"></i>
+                ÍNDICE VISUAL DE PÁGINAS
+              </span>
+              <button
+                type="button"
+                class="thumb-drawer__close-btn"
+                title="Cerrar índice de miniaturas"
+                @click="thumbnailsOpen = false"
+              >
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+
+            <!-- Single Mode Unit Strip -->
             <div v-if="displayMode !== 'spread'" class="thumb-drawer__grid" @wheel="handleThumbDrawerWheel">
               <button
                 v-for="(unit, index) in readingUnits"
@@ -982,17 +1019,20 @@ onBeforeUnmount(() => {
                 :class="{ 'thumb-card--active': index === currentUnitIndex }"
                 @click="goToUnit(index)"
               >
-                <img
-                  v-if="unit.full"
-                  :src="unit.full.thumbnail"
-                  :alt="unit.full.title"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span>{{ index + 1 }}</span>
+                <div class="thumb-card__frame">
+                  <img
+                    v-if="unit.full"
+                    :src="unit.full.thumbnail"
+                    :alt="unit.full.title"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <span class="thumb-card__number">{{ index + 1 }}</span>
               </button>
             </div>
 
+            <!-- Spread Mode Chapter/Page Jump Cards -->
             <div
               v-else
               class="thumb-drawer__grid thumb-drawer__grid--chapters"
@@ -1006,14 +1046,18 @@ onBeforeUnmount(() => {
                 :class="{ 'thumb-card--active': isActiveJumpCard(card) }"
                 @click="card.chapterId ? jumpToChapter(card.chapterId) : goToBookPage(card.pageNumber)"
               >
-                <img
-                  :src="card.thumbnail"
-                  :alt="card.label"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span>{{ card.label }}</span>
-                <small>{{ card.subtitle }}</small>
+                <div class="thumb-card__frame">
+                  <img
+                    :src="card.thumbnail"
+                    :alt="card.label"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <div class="thumb-card__info">
+                  <strong class="thumb-card__title">{{ card.label }}</strong>
+                  <small class="thumb-card__sub">{{ card.subtitle }}</small>
+                </div>
               </button>
             </div>
           </div>

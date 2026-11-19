@@ -45,15 +45,17 @@ const goBackToLibrary = () => {
 
 <template>
   <div class="app-shell" :class="{ 'app-shell--reader': currentRoute === 'reader' }">
-    <div class="ambient ambient--one"></div>
-    <div class="ambient ambient--two"></div>
-    <div class="ambient ambient--grain"></div>
+    <div class="ambient ambient--grid" aria-hidden="true"></div>
+    <div class="ambient ambient--glow-1" aria-hidden="true"></div>
+    <div class="ambient ambient--glow-2" aria-hidden="true"></div>
+    <div class="ambient ambient--grain" aria-hidden="true"></div>
 
     <AtlasNav
       v-if="showAtlasNav"
       :project="mangaProject"
       :current-route="currentRoute"
       @navigate="goTo"
+      @open-reader="openReader"
     />
 
     <main class="app-stage">
@@ -63,6 +65,7 @@ const goBackToLibrary = () => {
         :initial-selection="readerSelection"
         @open-reader="openReader"
         @back-to-library="goBackToLibrary"
+        @navigate="goTo"
       />
     </main>
   </div>

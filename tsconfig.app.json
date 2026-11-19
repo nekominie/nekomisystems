@@ -30,6 +30,8 @@
     "zombie-game/**/*.ts",
     "zombie-game/**/*.vue",
     "whatsapp-reader/**/*.ts",
-    "whatsapp-reader/**/*.vue"
+    "whatsapp-reader/**/*.vue",
+    "oficina/**/*.ts",
+    "oficina/**/*.vue"
   ]
 }

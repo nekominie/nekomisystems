@@ -193,6 +193,25 @@ export const PROJECTS: Project[] = [
     ],
     cta: { label: 'Ir', icon: 'open_in_new', url: 'https://drive.nekomisystems.com' },
     status: 'live',
+  },
+  {
+    id: 'la-oficina',
+    title: 'La Oficina del Caos',
+    category: 'Shared Sandbox',
+    summary: 'Sandbox interactivo en tiempo real con empleados autónomos, estilo papel y eventos de caos.',
+    description:
+      'La Oficina del Caos es una experiencia multijugador interactiva en tiempo real construida sobre Vue 3 y .NET SignalR. Cuenta con un mapa 2.5D dividido en 5 zonas funcionales (Cafetería, Cubículos, Sala de Juntas, Servidores y Garrafón), personajes estilo recorte de papel con IA autónoma, globos de diálogo cómic, drag & drop libre y eventos globales de caos (¡Pizza Gratis, Caída de Servidores y Hora Feliz!).',
+    image: '/logos/nekomi_icon.png',
+    previews: [],
+    technologies: [
+      { name: 'Vue 3',       icon: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/vuejs/vuejs-original.svg' },
+      { name: '.NET SignalR',icon: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/dot-net/dot-net-original.svg' },
+      { name: 'TypeScript',  icon: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/typescript/typescript-original.svg' },
+      { name: 'CSS 2.5D',    icon: 'palette' },
+      { name: 'Tailwind CSS',icon: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/tailwindcss/tailwindcss-original.svg' },
+    ],
+    cta: { label: 'Entrar', icon: 'meeting_room', url: '/oficina/' },
+    status: 'live',
   }
 ]
 
