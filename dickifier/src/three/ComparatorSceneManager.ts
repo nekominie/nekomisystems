@@ -175,7 +175,6 @@ export class ComparatorSceneManager extends SceneManager {
   private applyLayout(): void {
     const { layout, ghostIds, spacing, wireframe } = this.settings;
     const active = this.lastEntries.filter((entry) => entry.visible && (layout === 'line' || ghostIds.includes(entry.key)));
-    const commonLift = Math.max(0, ...active.map((entry) => -this.records.get(entry.key)!.bounds.min.y));
     const finalBounds = new Box3();
     for (const record of this.records.values()) record.root.visible = false;
     active.forEach((entry, index) => {
@@ -184,7 +183,7 @@ export class ComparatorSceneManager extends SceneManager {
       const ghost = layout === 'ghost';
       record.root.visible = true;
       record.target.set(ghost ? 0 : (index - (active.length - 1) / 2) * spacing, 0, 0);
-      record.content.position.y = ghost ? commonLift : -record.bounds.min.y;
+      record.content.position.y = 0;
       const color = slot === 1 ? '#ec4899' : '#06b6d4';
       record.ghost.color.set(color); record.ghostCover.color.set(color);
       record.ghost.wireframe = record.ghostCover.wireframe = wireframe;

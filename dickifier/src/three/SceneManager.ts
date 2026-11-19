@@ -130,7 +130,7 @@ export class SceneManager {
         this.foreskin.castShadow = this.foreskin.receiveShadow = true;
         this.modelGroup.add(this.foreskin);
       }
-      this.modelGroup.position.y = -anatomy.bounds.min.y;
+      this.modelGroup.position.set(0, 0, 0);
       this.bounds.copy(anatomy.bounds).translate(this.modelGroup.position);
       this.modelGroup.updateMatrixWorld(true);
       this.ruler.update(this.bounds);

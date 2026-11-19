@@ -198,5 +198,6 @@ test('encuadre se adapta a aspecto y escala; luces usan sombras médicas', () =>
   const rig = new LightingRig();
   assert.equal(rig.key.castShadow, true);
   assert.equal(rig.getObjectByName('ShadowPlane').receiveShadow, true);
+  assert.equal(rig.getObjectByName('ShadowPlane').position.y, 0);
   rig.dispose();
 });

@@ -10,6 +10,7 @@ import { createServer } from 'vite';
 import { verifyHealthStats } from './health-stats.browser.mjs';
 import { verifyComparator } from './comparator.browser.mjs';
 import { verifyVeins } from './veins.browser.mjs';
+import { verifyAnatomyRefinement } from './anatomy-refinement.browser.mjs';
 
 const browser = process.env.PHALLOLAB_BROWSER || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -160,6 +161,7 @@ try {
   const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   await writeFile(screenshot, Buffer.from(shot.data, 'base64'));
   console.log(`Screenshot: ${screenshot}`);
+  await verifyAnatomyRefinement({ evaluate, send, sleep, until });
   await verifyHealthStats({ evaluate, send, sleep });
   await verifyVeins({ evaluate, send, sleep, until });
   await verifyComparator({ evaluate, send, sleep, until });

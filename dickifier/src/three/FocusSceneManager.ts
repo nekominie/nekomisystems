@@ -1,0 +1,384 @@
+import {
+  ACESFilmicToneMapping, Box3, DirectionalLight, Group, HemisphereLight, MathUtils,
+  Mesh, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
+} from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { DickifierModel, FocusZone } from '../types/dickifier';
+import { AnatomyBuilder, anatomyGeometryKey } from './AnatomyBuilder';
+import { DermalMaterials, updateTissueColors } from './Materials';
+
+export interface ZoneCameraConfig {
+  target: Vector3;
+  position: Vector3;
+}
+
+/**
+ * Calcula target y posición de la cámara para cada zona anatómica específica.
+ */
+export function calculateZoneCamera(
+  model: DickifierModel,
+  bounds: Box3,
+  zone: FocusZone,
+  builder: AnatomyBuilder = new AnatomyBuilder(),
+): ZoneCameraConfig {
+  const spine = builder.createSpine(model);
+  const totalLength = model.dimensions.length;
+  const headLength = model.glans.length;
+  const tilt = model.glans.tilt;
+  const headTilt = Math.sin(MathUtils.degToRad(tilt)) * totalLength * headLength * 0.5;
+
+  switch (zone) {
+    case 'glans': {
+      // Extremo apical / meato uretral del glande
+      const tipCenter = spine.getPointAt(1);
+      const tipTangent = spine.getTangentAt(1);
+      const right = new Vector3(1, 0, 0).addScaledVector(tipTangent, -tipTangent.x).normalize();
+      const front = right.clone().cross(tipTangent).normalize();
+      const tip = tipCenter.clone().addScaledVector(front, headTilt);
+
+      // Ángulo diagonal superior cerrado (distancia ~4-6 cm: exactamente 4.8 cm)
+      const viewDir = front.clone().multiplyScalar(3.0)
+        .add(right.clone().multiplyScalar(1.5))
+        .add(tipTangent.clone().multiplyScalar(2.8))
+        .normalize();
+
+      return {
+        target: tip,
+        position: tip.clone().addScaledVector(viewDir, 4.8),
+      };
+    }
+
+    case 'shaft': {
+      // Punto medio de la espina del tronco
+      const tShaft = Math.max(0.08, 0.5 * (1 - headLength));
+      const shaftMid = spine.getPointAt(tShaft);
+      const shaftTangent = spine.getTangentAt(tShaft);
+      const right = new Vector3(1, 0, 0).addScaledVector(shaftTangent, -shaftTangent.x).normalize();
+      const front = right.clone().cross(shaftTangent).normalize();
+
+      // Cámara lateral a media distancia (~8.5 cm) para detalles dérmicos y venosos
+      const viewDir = front.clone().multiplyScalar(6.0)
+        .add(right.clone().multiplyScalar(3.5))
+        .add(new Vector3(0, 0.8, 0))
+        .normalize();
+
+      return {
+        target: shaftMid,
+        position: shaftMid.clone().addScaledVector(viewDir, 8.5),
+      };
+    }
+
+    case 'base': {
+      // Target en el plano basal Y = 0 (ligeramente elevado a 0.5 cm para encuadre)
+      const baseTarget = new Vector3(0, 0.5, 0);
+      // Cámara en ángulo frontal-elevado orientada hacia la transición basal (~7.3 cm)
+      const baseOffset = new Vector3(2.5, 2.8, 6.5);
+      return {
+        target: baseTarget,
+        position: baseTarget.clone().add(baseOffset),
+      };
+    }
+
+    case 'curvature':
+    case 'full':
+    default: {
+      // Target en el centro del bounding box con encuadre completo de la silueta
+      const target = bounds.isEmpty()
+        ? new Vector3(0, totalLength * 0.45, 0)
+        : bounds.getCenter(new Vector3());
+      const size = bounds.isEmpty()
+        ? new Vector3(6, totalLength, 6)
+        : bounds.getSize(new Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 8);
+      // FOV 45º, encuadre completo con margen
+      const distance = Math.max(14, (maxDim / 2) / Math.tan(MathUtils.degToRad(22.5)) * 1.3);
+      const dir = new Vector3(0.35, 0.25, 1.0).normalize();
+
+      return {
+        target,
+        position: target.clone().addScaledVector(dir, distance),
+      };
+    }
+  }
+}
+
+export class FocusSceneManager {
+  readonly scene = new Scene();
+  readonly renderer: WebGLRenderer;
+  readonly camera = new PerspectiveCamera(45, 1, 0.05, 150);
+  protected controls: OrbitControls;
+
+  private readonly builder = new AnatomyBuilder();
+  private readonly materials = new DermalMaterials();
+  private readonly modelGroup = new Group();
+
+  private readonly keyLight = new DirectionalLight('#fff1e5', 3.0);
+  private readonly rimLight = new DirectionalLight('#c7d9ff', 2.2);
+  private readonly fillLight = new HemisphereLight('#ffe3d0', '#455572', 2.0);
+
+  private body: Mesh | null = null;
+  private foreskin: Mesh | null = null;
+  private readonly bounds = new Box3();
+
+  private currentZone: FocusZone = 'full';
+  private desiredTarget = new Vector3(0, 6, 0);
+  private desiredCameraPos = new Vector3(8, 8, 18);
+  private animating = false;
+
+  private currentModel: DickifierModel | null = null;
+  private pendingModel: DickifierModel | null = null;
+  private geometryKey = '';
+  private skinKey = '';
+  private firstModel = true;
+
+  private frame = 0;
+  private active = true;
+  private dirty = true;
+  private disposed = false;
+  private contextLost = false;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.renderer = new WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'low-power',
+    });
+    // Limitar pixel ratio a 1.2 para no penalizar la batería del móvil
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.2));
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+    // Deshabilitar sombras pesadas
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.setClearColor('#090d16', 0);
+
+    const w = canvas.clientWidth || canvas.width || 180;
+    const h = canvas.clientHeight || canvas.height || 180;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+
+    // Iluminación ligera sin shadow maps
+    this.keyLight.position.set(10, 20, 15);
+    this.keyLight.castShadow = false;
+    this.rimLight.position.set(-10, 15, -12);
+    this.rimLight.castShadow = false;
+    this.scene.add(this.keyLight, this.rimLight, this.fillLight, this.modelGroup);
+
+    this.camera.position.copy(this.desiredCameraPos);
+    this.controls = new OrbitControls(this.camera, this.canvas);
+    this.controls.target.copy(this.desiredTarget);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.minDistance = 2;
+    this.controls.maxDistance = 50;
+    this.controls.enablePan = true;
+    this.controls.screenSpacePanning = true;
+
+    this.controls.addEventListener('change', () => { this.dirty = true; });
+    this.controls.addEventListener('start', () => { this.animating = false; });
+
+    this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+    document.addEventListener('visibilitychange', this.handleVisibility);
+
+    this.schedule();
+  }
+
+  setFocusZone(zone: FocusZone, animated = true): void {
+    this.currentZone = zone;
+    if (this.currentModel) {
+      const { target, position } = calculateZoneCamera(this.currentModel, this.bounds, zone, this.builder);
+      this.desiredTarget.copy(target);
+      this.desiredCameraPos.copy(position);
+
+      if (!animated) {
+        this.camera.position.copy(position);
+        this.controls.target.copy(target);
+        this.controls.update();
+        this.animating = false;
+        this.dirty = true;
+      } else {
+        this.animating = true;
+        this.dirty = true;
+      }
+      this.schedule();
+    }
+  }
+
+  updateModel(model: DickifierModel): void {
+    if (this.disposed) return;
+    this.pendingModel = model;
+    this.dirty = true;
+    this.schedule();
+  }
+
+  private flushModel(): void {
+    const model = this.pendingModel;
+    if (!model) return;
+    this.pendingModel = null;
+    this.currentModel = model;
+
+    const geometryKey = anatomyGeometryKey(model);
+    const skinKey = JSON.stringify(model.skin);
+
+    if (geometryKey !== this.geometryKey) {
+      const anatomy = this.builder.build(model);
+      this.geometryKey = geometryKey;
+      this.body?.geometry.dispose();
+      this.foreskin?.geometry.dispose();
+      this.modelGroup.clear();
+
+      this.body = new Mesh(anatomy.body, this.materials.body);
+      this.body.name = 'FocusBody';
+      this.modelGroup.add(this.body);
+
+      this.foreskin = anatomy.foreskin ? new Mesh(anatomy.foreskin, this.materials.foreskin) : null;
+      if (this.foreskin) {
+        this.foreskin.name = 'FocusForeskin';
+        this.modelGroup.add(this.foreskin);
+      }
+
+      this.bounds.copy(anatomy.bounds);
+      this.modelGroup.position.set(0, 0, 0);
+      this.modelGroup.updateMatrixWorld(true);
+
+      const { target, position } = calculateZoneCamera(this.currentModel, this.bounds, this.currentZone, this.builder);
+      this.desiredTarget.copy(target);
+      this.desiredCameraPos.copy(position);
+
+      if (this.firstModel) {
+        this.camera.position.copy(position);
+        this.controls.target.copy(target);
+        this.controls.update();
+        this.firstModel = false;
+      } else if (!this.animating) {
+        // En seguimiento interactivo continuo del slider, lerp suave
+        this.animating = true;
+      }
+      this.dirty = true;
+    }
+
+    if (skinKey !== this.skinKey) {
+      this.skinKey = skinKey;
+      if (this.body) updateTissueColors(this.body.geometry, model.skin);
+      if (this.foreskin) updateTissueColors(this.foreskin.geometry, model.skin);
+      this.materials.update(model.skin, () => { this.dirty = true; });
+    }
+  }
+
+  resize(width: number, height: number): void {
+    if (width <= 0 || height <= 0 || this.disposed) return;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+    this.schedule();
+  }
+
+  setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    if (active) {
+      this.dirty = true;
+      this.schedule();
+    } else {
+      this.stop();
+    }
+  }
+
+  private schedule(): void {
+    if (!this.frame && this.active && !document.hidden && !this.contextLost && !this.disposed) {
+      this.frame = requestAnimationFrame(this.render);
+    }
+  }
+
+  private readonly render = (): void => {
+    this.frame = 0;
+    if (this.disposed || !this.active || this.contextLost || document.hidden) return;
+    this.flushModel();
+
+    if (this.animating) {
+      const factor = 0.14;
+      this.camera.position.lerp(this.desiredCameraPos, factor);
+      this.controls.target.lerp(this.desiredTarget, factor);
+      if (
+        this.camera.position.distanceTo(this.desiredCameraPos) < 0.02 &&
+        this.controls.target.distanceTo(this.desiredTarget) < 0.02
+      ) {
+        this.camera.position.copy(this.desiredCameraPos);
+        this.controls.target.copy(this.desiredTarget);
+        this.animating = false;
+      }
+      this.dirty = true;
+    }
+
+    const changed = this.controls.update();
+    if (this.camera.position.y < 0.1) {
+      this.camera.position.y = 0.1;
+      this.dirty = true;
+    }
+    if (this.controls.target.y < 0) {
+      this.controls.target.y = 0;
+      this.dirty = true;
+    }
+
+    if (this.dirty || changed) {
+      this.renderer.render(this.scene, this.camera);
+      this.dirty = false;
+    }
+
+    this.schedule();
+  };
+
+  private stop(): void {
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+  }
+
+  private readonly handleVisibility = (): void => {
+    if (document.hidden) this.stop();
+    else {
+      this.dirty = true;
+      this.schedule();
+    }
+  };
+
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.contextLost = true;
+    this.stop();
+  };
+
+  private readonly handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.dirty = true;
+    this.schedule();
+  };
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stop();
+    this.pendingModel = null;
+    this.currentModel = null;
+
+    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+
+    this.controls.dispose();
+    this.body?.geometry.dispose();
+    this.foreskin?.geometry.dispose();
+    this.materials.dispose();
+    this.keyLight.dispose();
+    this.rimLight.dispose();
+    this.scene.clear();
+    this.renderer.renderLists.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}

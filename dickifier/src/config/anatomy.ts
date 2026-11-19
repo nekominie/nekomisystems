@@ -5,9 +5,9 @@ export type AnatomySections = Pick<DickifierModel, AnatomyCategory>;
 export const DEFAULT_ANATOMY: AnatomySections = {
   dimensions: { length: 13.5, girth: 11.5, taperTop: 0.08, taperTopHeight: 0.75, taperBottom: 0.04, taperBottomHeight: 0.2 },
   curvature: { direction: 'straight', degrees: 0, erectionAngle: 90 },
-  glans: { length: 0.2, width: 1.08, coronaFlare: 0.25, tilt: 0, urethraSpread: 0.15, urethraWidth: 0.15, urethraDepth: 0.2 },
+  glans: { length: 0.2, width: 1.08, coronaFlare: 0.25, coronaSlope: 0.35, frenulum: 0.4, urethraRidge: 0.45, tilt: 0, urethraSpread: 0.15, urethraWidth: 0.15, urethraDepth: 0.2 },
   foreskin: { isCircumcised: false, coverage: 0 },
-  skin: { toneHex: '#d59e72', glansColorHex: '#bf7c88', roughness: 0.55, veinIntensity: 0.3, veinBlur: 0.5, customVeinTexture: null, veinTextureType: 'normal', veinHeightTexture: null, veinMapBlur: 2 },
+  skin: { toneHex: '#d59e72', glansColorHex: '#bf7c88', roughness: 0.55, organicNoise: 0.3, veinIntensity: 0.3, veinBlur: 0.5, customVeinTexture: null, veinTextureType: 'normal', veinHeightTexture: null, veinMapBlur: 2 },
 };
 
 export interface SliderControl {
@@ -40,6 +40,9 @@ export const CATEGORY_CONTROLS: Record<AnatomyCategory, SliderControl[]> = {
     control('length', 'Longitud relativa', 0.08, 0.3),
     control('width', 'Ancho relativo', 0.7, 1.5),
     control('coronaFlare', 'Reborde coronal'),
+    control('coronaSlope', 'Extensión coronal al cuerpo'),
+    control('frenulum', 'Frenillo ventral'),
+    control('urethraRidge', 'Relieve uretral ventral'),
     control('tilt', 'Inclinación', -30, 30, 1, '°'),
     control('urethraSpread', 'Apertura del meato'),
     control('urethraWidth', 'Ancho del meato'),
@@ -48,6 +51,7 @@ export const CATEGORY_CONTROLS: Record<AnatomyCategory, SliderControl[]> = {
   foreskin: [control('coverage', 'Cobertura prepucial')],
   skin: [
     control('roughness', 'Rugosidad dérmica'),
+    control('organicNoise', 'Irregularidad dérmica'),
     control('veinIntensity', 'Relieve de venas'),
     control('veinBlur', 'Difuminado de venas'),
   ],

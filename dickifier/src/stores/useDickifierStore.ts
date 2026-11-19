@@ -10,7 +10,7 @@ export { STORAGE_KEY } from '../services/LocalModelRepository';
 import type {
   AnatomyCategory, AnatomyCurvature, AnatomyDimensions, AnatomyForeskin,
   AnatomyGlans, AnatomySkin, CondomRecommendation, DickifierModel,
-  PercentileResult, StudioTab,
+  FocusZone, PercentileResult, StudioTab,
 } from '../types/dickifier';
 
 function uuid(): string {
@@ -40,6 +40,10 @@ export const useDickifierStore = defineStore('dickifier', {
     storagePending: 0,
     modelsLoaded: false,
     repositoryRevision: 0,
+    activeFocusZone: 'full' as FocusZone,
+    isInteractingSlider: false,
+    isViewportInView: true,
+    isFocusPreviewPinned: false,
   }),
   getters: {
     storageBusy: (state): boolean => state.storagePending > 0,
@@ -84,6 +88,19 @@ export const useDickifierStore = defineStore('dickifier', {
     updateSkin(partial: Partial<AnatomySkin>) {
       this.currentModel.skin = normalizeSection('skin', partial, this.currentModel.skin);
       this.touch();
+    },
+    setFocusZone(zone: FocusZone) {
+      this.activeFocusZone = zone;
+    },
+    setInteractingSlider(interacting: boolean, zone?: FocusZone) {
+      this.isInteractingSlider = interacting;
+      if (zone) this.activeFocusZone = zone;
+    },
+    setViewportInView(inView: boolean) {
+      this.isViewportInView = inView;
+    },
+    setFocusPreviewPinned(pinned: boolean) {
+      this.isFocusPreviewPinned = pinned;
     },
     touch() { this.currentModel.updatedAt = new Date().toISOString(); },
     updateName(name: string) {
@@ -145,6 +162,10 @@ export const useDickifierStore = defineStore('dickifier', {
     openSavedModel(id: string) {
       const model = this.savedModels.find((item) => item.id === id);
       if (model) { this.currentModel = clone(model); this.activeTab = 'studio'; }
+    },
+    setModel(model: DickifierModel) {
+      this.currentModel = clone(model);
+      this.activeTab = 'studio';
     },
     newModel() { this.currentModel = createDefaultModel(); this.generateRandomName(); },
     async deleteSavedModel(id: string): Promise<boolean> {

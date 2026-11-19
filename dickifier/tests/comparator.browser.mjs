@@ -76,6 +76,7 @@ export async function verifyComparator({ evaluate, send, sleep, until }) {
     }
     const one = cmpManager.records.get(cmpStore.ghostIds[0]), two = cmpManager.records.get(cmpStore.ghostIds[1]);
     if (one.content.position.y !== two.content.position.y) throw new Error('Ghost no usa traslación común');
+    if (one.content.position.y !== 0 || two.content.position.y !== 0) throw new Error('Ghost elevó la raíz anclada');
     if (one.ghost.color.getHexString() !== '06b6d4' || two.ghost.color.getHexString() !== 'ec4899') throw new Error('Colores Ghost');
     document.querySelector('[data-testid="ghost-wireframe"]').click(); await nextFrames();
     if (!one.body.material.wireframe || !two.body.material.wireframe) throw new Error('Wireframe Ghost');

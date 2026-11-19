@@ -28,6 +28,12 @@ export interface AnatomyGlans {
   width: number;
   /** Prominencia relativa del reborde (0–1). */
   coronaFlare: number;
+  /** Extensión proximal y caída de la corona (0–1). */
+  coronaSlope: number;
+  /** Prominencia del puente ventral del frenillo (0–1). */
+  frenulum: number;
+  /** Relieve longitudinal del cuerpo esponjoso ventral (0–1). */
+  urethraRidge: number;
   /** Inclinación en grados (-30–30). */
   tilt: number;
   /** Apertura normalizada del meato (0–1). */
@@ -49,6 +55,8 @@ export interface AnatomySkin {
   glansColorHex: string;
   /** Rugosidad dérmica entre 0 y 1. */
   roughness: number;
+  /** Amplitud de las micro-ondulaciones geométricas dérmicas (0–1). */
+  organicNoise: number;
   /** Relieve venoso entre 0 y 1. */
   veinIntensity: number;
   /** Difuminado normalizado entre 0 y 1. */
@@ -91,5 +99,100 @@ export interface PercentileResult {
   girthPercentile: number;
 }
 
-export type StudioTab = 'studio' | 'health' | 'stats' | 'comparator';
+export type StudioTab = 'studio' | 'health' | 'stats' | 'comparator' | 'community';
 export type AnatomyCategory = 'dimensions' | 'curvature' | 'glans' | 'foreskin' | 'skin';
+export type FocusZone = 'glans' | 'shaft' | 'base' | 'curvature' | 'full';
+
+export function getFocusZoneForControl(category: AnatomyCategory, key: string): FocusZone {
+  if (key === 'taperBottom' || key === 'taperBottomHeight') return 'base';
+  if (key === 'degrees' || key === 'erectionAngle' || key === 'direction') return 'curvature';
+  if (['veinIntensity', 'veinBlur', 'organicNoise', 'roughness', 'urethraRidge', 'toneHex', 'glansColorHex'].includes(key)) {
+    return 'shaft';
+  }
+  if (category === 'dimensions' && (key === 'length' || key === 'girth')) return 'full';
+  if (category === 'glans' || category === 'foreskin') return 'glans';
+  if (['length', 'width', 'coronaFlare', 'coronaSlope', 'frenulum', 'tilt', 'urethraSpread', 'urethraWidth', 'urethraDepth', 'coverage', 'isCircumcised'].includes(key)) {
+    return 'glans';
+  }
+  return 'full';
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email?: string | null;
+  createdAt?: string;
+}
+
+export interface CommunityModelSummary {
+  id: string;
+  name: string;
+  status: 'registered' | 'anonymous' | 'flagged';
+  userId?: string | null;
+  authorUsername?: string | null;
+  lengthCm: number;
+  girthCm: number;
+  volumeCm3: number;
+  curvatureDirection: 'straight' | 'up' | 'down' | 'left' | 'right';
+  curvatureDegrees: number;
+  countryCode?: string | null;
+  heightCm?: number | null;
+  weightKg?: number | null;
+  upvotesCount: number;
+  viewsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommunityModelDetail extends CommunityModelSummary {
+  anatomyPayload: DickifierModel | Record<string, unknown>;
+}
+
+export interface CommunityPagedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface GlobalStatsData {
+  totalModels: number;
+  registeredModels: number;
+  anonymousModels: number;
+  meanLengthCm: number;
+  stdDevLengthCm: number;
+  meanGirthCm: number;
+  stdDevGirthCm: number;
+  percentiles: {
+    p10Length: number;
+    p25Length: number;
+    p50Length: number;
+    p75Length: number;
+    p90Length: number;
+    p10Girth: number;
+    p25Girth: number;
+    p50Girth: number;
+    p75Girth: number;
+    p90Girth: number;
+  };
+  curvatureDistribution: Record<string, number>;
+}
+
+export interface CountryMetric {
+  countryCode: string;
+  count: number;
+  meanLength: number;
+  meanGirth: number;
+}
+
+export interface DemographicStatsData {
+  byCountry: CountryMetric[];
+  correlations: {
+    heightLengthCorrelation: number;
+    weightGirthCorrelation: number;
+    heightSampleSize: number;
+    weightSampleSize: number;
+  };
+}
+

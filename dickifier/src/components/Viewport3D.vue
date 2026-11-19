@@ -45,8 +45,10 @@ onMounted(() => {
     resizeObserver.observe(container.value);
     intersectionObserver = new IntersectionObserver(([entry]) => {
       intersects = entry?.isIntersecting ?? false;
+      const inView = intersects && ((entry?.intersectionRatio ?? 0) >= 0.45);
+      store.setViewportInView(inView);
       syncActivity();
-    });
+    }, { threshold: [0, 0.45, 0.8] });
     intersectionObserver.observe(container.value);
     syncActivity();
     ready.value = true;
@@ -60,6 +62,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  store.setViewportInView(true);
   resizeObserver?.disconnect();
   intersectionObserver?.disconnect();
   manager?.dispose();

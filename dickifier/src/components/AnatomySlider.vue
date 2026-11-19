@@ -3,9 +3,18 @@ import { computed } from 'vue';
 import type { SliderControl } from '../config/anatomy';
 
 const props = defineProps<{ control: SliderControl; modelValue: number; id: string; disabled?: boolean }>();
-const emit = defineEmits<{ 'update:modelValue': [value: number] }>();
+const emit = defineEmits<{
+  'update:modelValue': [value: number];
+  'interaction-start': [];
+  'interaction-end': [];
+}>();
 const progress = computed(() => (props.modelValue - props.control.min) / (props.control.max - props.control.min) * 100);
 const precision = computed(() => props.control.step === 1 ? 0 : props.control.step === 0.1 ? 1 : 2);
+
+function handleInput(event: Event) {
+  emit('interaction-start');
+  emit('update:modelValue', (event.target as HTMLInputElement).valueAsNumber);
+}
 </script>
 
 <template>
@@ -21,7 +30,13 @@ const precision = computed(() => props.control.step === 1 ? 0 : props.control.st
       :aria-valuetext="`${modelValue.toFixed(precision)} ${control.unit}`"
       :style="{ '--range-progress': `${progress}%` }"
       class="studio-range w-full"
-      @input="emit('update:modelValue', ($event.target as HTMLInputElement).valueAsNumber)" />
+      @input="handleInput"
+      @pointerdown="emit('interaction-start')"
+      @pointerup="emit('interaction-end')"
+      @pointercancel="emit('interaction-end')"
+      @touchstart="emit('interaction-start')"
+      @touchend="emit('interaction-end')"
+      @touchcancel="emit('interaction-end')" />
     <div class="flex justify-between font-mono text-[10px] text-slate-500" aria-hidden="true">
       <span>{{ control.min }} {{ control.unit }}</span><span>{{ control.max }} {{ control.unit }}</span>
     </div>

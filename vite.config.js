@@ -48,6 +48,10 @@ export default defineConfig({
             '/api/office': {
                 target: 'http://localhost:5190',
                 changeOrigin: true
+            },
+            '/api/dickifier': {
+                target: 'http://localhost:5195',
+                changeOrigin: true
             }
         }
     }

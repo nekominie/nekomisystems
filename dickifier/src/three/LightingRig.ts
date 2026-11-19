@@ -22,10 +22,12 @@ export class LightingRig extends Group {
     this.rim.name = 'RimLight';
     this.rim.position.set(-12, 18, -14);
     this.rim.target.position.set(0, 10, 0);
-    this.floor = new Mesh(new PlaneGeometry(120, 120), new ShadowMaterial({ opacity: 0.25, depthWrite: false }));
+    this.floor = new Mesh(new PlaneGeometry(120, 120), new ShadowMaterial({
+      opacity: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    }));
     this.floor.name = 'ShadowPlane';
     this.floor.rotation.x = -Math.PI / 2;
-    this.floor.position.y = -0.025;
+    this.floor.position.y = 0;
     this.floor.receiveShadow = true;
     this.add(this.key, this.key.target, this.rim, this.rim.target, this.fill, this.floor);
   }
