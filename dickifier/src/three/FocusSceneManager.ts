@@ -12,6 +12,9 @@ export interface ZoneCameraConfig {
   position: Vector3;
 }
 
+export type CameraPresetView = 'front' | 'side' | 'back' | 'top' | 'bottom' | 'perspective';
+export const PRESET_VIEWS: CameraPresetView[] = ['front', 'side', 'back', 'top', 'bottom', 'perspective'];
+
 /**
  * Calcula target y posición de la cámara para cada zona anatómica específica.
  */
@@ -107,6 +110,7 @@ export class FocusSceneManager {
   readonly renderer: WebGLRenderer;
   readonly camera = new PerspectiveCamera(45, 1, 0.05, 150);
   protected controls: OrbitControls;
+  public onManualControl: (() => void) | null = null;
 
   private readonly builder = new AnatomyBuilder();
   private readonly materials = new DermalMaterials();
@@ -121,6 +125,7 @@ export class FocusSceneManager {
   private readonly bounds = new Box3();
 
   private currentZone: FocusZone = 'full';
+  private currentViewIndex = 0;
   private desiredTarget = new Vector3(0, 6, 0);
   private desiredCameraPos = new Vector3(8, 8, 18);
   private animating = false;
@@ -175,9 +180,22 @@ export class FocusSceneManager {
     this.controls.maxDistance = 50;
     this.controls.enablePan = true;
     this.controls.screenSpacePanning = true;
+    this.controls.minPolarAngle = 0.02; // ~1.1° (cenital sin singularidad en polo norte)
+    this.controls.maxPolarAngle = Math.PI - 0.02; // ~178.9° (vista ventral/inferior casi en 180° sin singularidad en polo sur)
 
-    this.controls.addEventListener('change', () => { this.dirty = true; });
-    this.controls.addEventListener('start', () => { this.animating = false; });
+    this.controls.addEventListener('change', () => {
+      this.dirty = true;
+      if (!this.animating) {
+        this.onManualControl?.();
+      }
+    });
+    this.controls.addEventListener('start', () => {
+      this.animating = false;
+      this.onManualControl?.();
+    });
+
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('wheel', this.handleWheel, { passive: true });
 
     this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
     this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
@@ -205,6 +223,73 @@ export class FocusSceneManager {
       }
       this.schedule();
     }
+  }
+
+  setView(view: CameraPresetView, animated = true): void {
+    const index = PRESET_VIEWS.indexOf(view);
+    if (index !== -1) {
+      this.currentViewIndex = index;
+    }
+
+    const yCenter = this.bounds.isEmpty()
+      ? (this.currentModel?.dimensions.length ?? 14) * 0.5
+      : this.bounds.getCenter(new Vector3()).y;
+    const target = new Vector3(0, yCenter, 0);
+
+    const size = this.bounds.isEmpty()
+      ? new Vector3(6, (this.currentModel?.dimensions.length ?? 14), 6)
+      : this.bounds.getSize(new Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 8);
+    const distance = Math.max(14, (maxDim / 2) / Math.tan(MathUtils.degToRad(22.5)) * 1.3);
+
+    let position: Vector3;
+    switch (view) {
+      case 'front':
+        position = new Vector3(0, yCenter, distance);
+        break;
+      case 'side':
+        position = new Vector3(distance, yCenter, 0);
+        break;
+      case 'back':
+        position = new Vector3(0, yCenter, -distance);
+        break;
+      case 'top':
+        position = new Vector3(0.01, yCenter + distance, 0.01);
+        break;
+      case 'bottom':
+        position = new Vector3(0.01, yCenter - distance, 0.01);
+        break;
+      case 'perspective':
+      default:
+        position = new Vector3(distance * 0.7, yCenter + distance * 0.5, distance * 0.7);
+        break;
+    }
+
+    this.desiredTarget.copy(target);
+    this.desiredCameraPos.copy(position);
+
+    if (!animated) {
+      this.camera.position.copy(position);
+      this.controls.target.copy(target);
+      this.controls.update();
+      this.animating = false;
+      this.dirty = true;
+    } else {
+      this.animating = true;
+      this.dirty = true;
+    }
+    this.schedule();
+  }
+
+  cycleView(animated = true): CameraPresetView {
+    this.currentViewIndex = (this.currentViewIndex + 1) % PRESET_VIEWS.length;
+    const nextView = PRESET_VIEWS[this.currentViewIndex];
+    this.setView(nextView, animated);
+    return nextView;
+  }
+
+  getCurrentPresetView(): CameraPresetView {
+    return PRESET_VIEWS[this.currentViewIndex] ?? 'front';
   }
 
   updateModel(model: DickifierModel): void {
@@ -244,18 +329,14 @@ export class FocusSceneManager {
       this.modelGroup.position.set(0, 0, 0);
       this.modelGroup.updateMatrixWorld(true);
 
-      const { target, position } = calculateZoneCamera(this.currentModel, this.bounds, this.currentZone, this.builder);
-      this.desiredTarget.copy(target);
-      this.desiredCameraPos.copy(position);
-
       if (this.firstModel) {
+        const { target, position } = calculateZoneCamera(this.currentModel, this.bounds, this.currentZone, this.builder);
+        this.desiredTarget.copy(target);
+        this.desiredCameraPos.copy(position);
         this.camera.position.copy(position);
         this.controls.target.copy(target);
         this.controls.update();
         this.firstModel = false;
-      } else if (!this.animating) {
-        // En seguimiento interactivo continuo del slider, lerp suave
-        this.animating = true;
       }
       this.dirty = true;
     }
@@ -288,6 +369,28 @@ export class FocusSceneManager {
     }
   }
 
+  setTheme(theme: 'dark' | 'light'): void {
+    if (theme === 'light') {
+      this.keyLight.color.set('#ffffff');
+      this.keyLight.intensity = 2.6;
+      this.rimLight.color.set('#dbeafe');
+      this.rimLight.intensity = 1.6;
+      this.fillLight.color.set('#ffffff');
+      this.fillLight.groundColor.set('#94a3b8');
+      this.fillLight.intensity = 1.9;
+    } else {
+      this.keyLight.color.set('#fff1e5');
+      this.keyLight.intensity = 3.0;
+      this.rimLight.color.set('#c7d9ff');
+      this.rimLight.intensity = 2.2;
+      this.fillLight.color.set('#ffe3d0');
+      this.fillLight.groundColor.set('#455572');
+      this.fillLight.intensity = 2.0;
+    }
+    this.renderer.setClearColor(theme === 'dark' ? '#090d16' : '#f8fafc', 0);
+    this.dirty = true;
+  }
+
   private schedule(): void {
     if (!this.frame && this.active && !document.hidden && !this.contextLost && !this.disposed) {
       this.frame = requestAnimationFrame(this.render);
@@ -315,14 +418,6 @@ export class FocusSceneManager {
     }
 
     const changed = this.controls.update();
-    if (this.camera.position.y < 0.1) {
-      this.camera.position.y = 0.1;
-      this.dirty = true;
-    }
-    if (this.controls.target.y < 0) {
-      this.controls.target.y = 0;
-      this.dirty = true;
-    }
 
     if (this.dirty || changed) {
       this.renderer.render(this.scene, this.camera);
@@ -338,6 +433,16 @@ export class FocusSceneManager {
       this.frame = 0;
     }
   }
+
+  private readonly handlePointerDown = (): void => {
+    this.animating = false;
+    this.onManualControl?.();
+  };
+
+  private readonly handleWheel = (): void => {
+    this.animating = false;
+    this.onManualControl?.();
+  };
 
   private readonly handleVisibility = (): void => {
     if (document.hidden) this.stop();
@@ -363,9 +468,12 @@ export class FocusSceneManager {
     if (this.disposed) return;
     this.disposed = true;
     this.stop();
+    this.onManualControl = null;
     this.pendingModel = null;
     this.currentModel = null;
 
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('wheel', this.handleWheel);
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     document.removeEventListener('visibilitychange', this.handleVisibility);

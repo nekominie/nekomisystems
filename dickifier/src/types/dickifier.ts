@@ -19,6 +19,8 @@ export interface AnatomyCurvature {
   degrees: number;
   /** Ángulo respecto al cuerpo entre 45 y 135 grados. */
   erectionAngle: number;
+  /** Fracción de la longitud (0.05 a 0.85) donde se inicia la desviación/curvatura. */
+  curveOrigin: number;
 }
 
 export interface AnatomyGlans {
@@ -73,6 +75,7 @@ export interface AnatomySkin {
 
 export interface DickifierModel {
   id: string;
+  shortCode?: string;
   name: string;
   createdAt: string;
   updatedAt: string;
@@ -105,7 +108,7 @@ export type FocusZone = 'glans' | 'shaft' | 'base' | 'curvature' | 'full';
 
 export function getFocusZoneForControl(category: AnatomyCategory, key: string): FocusZone {
   if (key === 'taperBottom' || key === 'taperBottomHeight') return 'base';
-  if (key === 'degrees' || key === 'erectionAngle' || key === 'direction') return 'curvature';
+  if (key === 'degrees' || key === 'erectionAngle' || key === 'direction' || key === 'curveOrigin') return 'curvature';
   if (['veinIntensity', 'veinBlur', 'organicNoise', 'roughness', 'urethraRidge', 'toneHex', 'glansColorHex'].includes(key)) {
     return 'shaft';
   }
@@ -126,6 +129,7 @@ export interface AuthUser {
 
 export interface CommunityModelSummary {
   id: string;
+  shortCode: string;
   name: string;
   status: 'registered' | 'anonymous' | 'flagged';
   userId?: string | null;
@@ -138,6 +142,7 @@ export interface CommunityModelSummary {
   countryCode?: string | null;
   heightCm?: number | null;
   weightKg?: number | null;
+  anatomyPayload?: DickifierModel | Record<string, unknown>;
   upvotesCount: number;
   viewsCount: number;
   createdAt: string;
@@ -194,5 +199,18 @@ export interface DemographicStatsData {
     heightSampleSize: number;
     weightSampleSize: number;
   };
+}
+
+export interface CreateModelResponse {
+  id: string;
+  shortCode: string;
+  name: string;
+  status: 'registered' | 'anonymous';
+  userId?: string | null;
+  lengthCm: number;
+  girthCm: number;
+  volumeCm3: number;
+  createdAt: string;
+  editToken?: string;
 }
 

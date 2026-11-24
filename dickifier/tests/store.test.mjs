@@ -132,8 +132,9 @@ test('nombres y timestamps se actualizan sin escribir en almacenamiento', async 
   const store = useDickifierStore();
   store.currentModel.updatedAt = '2000-01-01T00:00:00.000Z';
   const previous = store.currentModel.name;
-  assert.notEqual(store.generateRandomName(), previous);
-  assert.ok(store.currentModel.name.length > 0);
+  store.updateName('Modelo Personalizado');
+  assert.notEqual(store.currentModel.name, previous);
+  assert.equal(store.currentModel.name, 'Modelo Personalizado');
   assert.notEqual(store.currentModel.updatedAt, '2000-01-01T00:00:00.000Z');
   assert.equal(storage.size, 0);
 });

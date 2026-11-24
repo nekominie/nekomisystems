@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useAuthStore } from '../stores/useAuthStore';
+import { useI18nStore } from '../stores/useI18nStore';
+import { X, ShieldCheck } from 'lucide-vue-next';
 
 const authStore = useAuthStore();
+const i18nStore = useI18nStore();
+const { t } = i18nStore;
+
 const dialog = ref<HTMLDialogElement | null>(null);
 
 const activeTab = ref<'login' | 'register'>('login');
@@ -41,11 +46,11 @@ async function handleSubmit() {
 
   const cleanUser = username.value.trim();
   if (!cleanUser) {
-    error.value = 'Debes ingresar un nombre de usuario / seudónimo.';
+    error.value = t('auth.username');
     return;
   }
   if (!password.value || password.value.length < 6) {
-    error.value = 'La contraseña debe tener al menos 6 caracteres.';
+    error.value = t('auth.password');
     return;
   }
 
@@ -99,7 +104,7 @@ onUnmounted(() => {
     <dialog
       v-if="authStore.isAuthModalOpen"
       ref="dialog"
-      class="m-auto max-h-[94dvh] w-[min(480px,94vw)] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-950 p-0 text-slate-100 shadow-2xl backdrop:bg-black/75"
+      class="m-auto max-h-[94dvh] w-[min(480px,94vw)] overflow-y-auto rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-0 text-slate-800 dark:text-slate-100 shadow-2xl backdrop:bg-black/75"
       aria-labelledby="auth-modal-title"
       @cancel.prevent="close"
       @click.self="close"
@@ -107,50 +112,52 @@ onUnmounted(() => {
       <div class="space-y-5 p-5 sm:p-7">
         <header class="flex items-start justify-between gap-4">
           <div>
-            <p class="eyebrow text-indigo-300">PHALLOLAB / COMUNIDAD</p>
-            <h2 id="auth-modal-title" class="mt-1 text-xl font-bold tracking-tight">
-              {{ activeTab === 'login' ? 'Iniciar Sesión' : 'Crear Cuenta Seudónima' }}
+            <p class="eyebrow text-indigo-600 dark:text-indigo-300">PHALLOLAB / COMUNIDAD</p>
+            <h2 id="auth-modal-title" class="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              {{ activeTab === 'login' ? t('auth.loginTitle') : t('auth.registerTitle') }}
             </h2>
-            <p class="mt-1 text-xs text-slate-400">
+            <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {{ activeTab === 'login' ? 'Ingresa con tu seudónimo para gestionar tus modelos.' : 'Un seudónimo libre para compartir y organizar tus creaciones.' }}
             </p>
           </div>
-          <button class="icon-button" aria-label="Cerrar ventana" @click="close">×</button>
+          <button class="icon-button" :aria-label="t('common.close')" @click="close">
+            <X class="size-4" />
+          </button>
         </header>
 
         <!-- Pestañas Login / Registro -->
-        <div class="flex rounded-lg border border-slate-800 bg-slate-900/80 p-1">
+        <div class="flex rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/80 p-1">
           <button
             type="button"
             class="flex-1 rounded-md py-2 text-xs font-semibold transition"
-            :class="activeTab === 'login' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'"
+            :class="activeTab === 'login' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'"
             @click="switchTab('login')"
           >
-            Iniciar Sesión
+            {{ t('auth.loginTitle') }}
           </button>
           <button
             type="button"
             class="flex-1 rounded-md py-2 text-xs font-semibold transition"
-            :class="activeTab === 'register' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'"
+            :class="activeTab === 'register' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'"
             @click="switchTab('register')"
           >
-            Crear Cuenta
+            {{ t('auth.registerButton') }}
           </button>
         </div>
 
         <!-- Alertas -->
-        <p v-if="error" role="alert" class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 leading-5">
+        <p v-if="error" role="alert" class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300 leading-5">
           {{ error }}
         </p>
-        <p v-if="successMessage" role="status" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 leading-5">
+        <p v-if="successMessage" role="status" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-600 dark:text-emerald-300 leading-5">
           {{ successMessage }}
         </p>
 
         <!-- Formulario -->
         <form class="space-y-4" @submit.prevent="handleSubmit">
           <div>
-            <label for="auth-username" class="mb-1.5 block text-xs font-medium text-slate-300">
-              Seudónimo / Usuario <span class="text-indigo-400">*</span>
+            <label for="auth-username" class="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              {{ t('auth.username') }} <span class="text-indigo-500 dark:text-indigo-400">*</span>
             </label>
             <input
               id="auth-username"
@@ -159,14 +166,14 @@ onUnmounted(() => {
               maxlength="50"
               required
               class="field w-full"
-              placeholder="Ej. ViajeroEstelar, NeoAnatomist"
+              :placeholder="t('auth.usernamePlaceholder')"
               autocomplete="username"
             />
           </div>
 
           <div>
-            <label for="auth-password" class="mb-1.5 block text-xs font-medium text-slate-300">
-              Contraseña <span class="text-indigo-400">*</span>
+            <label for="auth-password" class="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              {{ t('auth.password') }} <span class="text-indigo-500 dark:text-indigo-400">*</span>
             </label>
             <input
               id="auth-password"
@@ -175,37 +182,40 @@ onUnmounted(() => {
               minlength="6"
               required
               class="field w-full"
-              placeholder="Mínimo 6 caracteres"
+              placeholder="••••••••"
               autocomplete="current-password"
             />
           </div>
 
           <div v-if="activeTab === 'register'">
-            <label for="auth-email" class="mb-1.5 block text-xs font-medium text-slate-300">
-              Correo Electrónico <span class="text-slate-500 font-normal">(100% Opcional)</span>
+            <label for="auth-email" class="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              {{ t('auth.email') }}
             </label>
             <input
               id="auth-email"
               v-model="email"
               type="email"
-              maxlength="255"
               class="field w-full"
-              placeholder="tucorreo@ejemplo.com (opcional)"
+              :placeholder="t('auth.emailPlaceholder')"
               autocomplete="email"
             />
-            <p class="mt-1.5 text-[11px] leading-4 text-slate-400">
-              🛡️ <strong>Privacidad total:</strong> Solo se usará si olvidas tu contraseña para recuperarla. No es público ni se asocia a tus modelos compartidos.
-            </p>
           </div>
 
-          <footer class="flex items-center justify-between gap-3 pt-3 border-t border-slate-800">
-            <button type="button" class="secondary-button" :disabled="busy" @click="close">
-              Cancelar
+          <div class="rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-3 text-[11px] leading-5 text-slate-500 dark:text-slate-400">
+            <div class="flex items-start gap-2">
+              <ShieldCheck class="size-4 text-indigo-500 dark:text-indigo-400 shrink-0 mt-0.5" />
+              <p>{{ t('auth.note') }}</p>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" class="secondary-button text-xs" @click="close">
+              {{ t('common.cancel') }}
             </button>
-            <button type="submit" class="primary-button min-w-32" :disabled="busy">
-              {{ busy ? 'Procesando…' : activeTab === 'login' ? 'Entrar' : 'Registrar seudónimo' }}
+            <button type="submit" class="primary-button text-xs" :disabled="busy">
+              {{ busy ? t('common.loading') : (activeTab === 'login' ? t('auth.loginButton') : t('auth.registerButton')) }}
             </button>
-          </footer>
+          </div>
         </form>
       </div>
     </dialog>

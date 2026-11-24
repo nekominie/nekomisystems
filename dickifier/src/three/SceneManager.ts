@@ -133,7 +133,7 @@ export class SceneManager {
       this.modelGroup.position.set(0, 0, 0);
       this.bounds.copy(anatomy.bounds).translate(this.modelGroup.position);
       this.modelGroup.updateMatrixWorld(true);
-      this.ruler.update(this.bounds);
+      this.ruler.update(this.bounds, model, anatomy.spine);
       this.renderer.shadowMap.needsUpdate = true;
       if (this.firstModel) { this.firstModel = false; this.resetCamera(); }
     }
@@ -221,6 +221,12 @@ export class SceneManager {
 
   toggleRuler(visible: boolean): void { this.ruler.visible = visible; this.dirty = true; }
   setWireframe(enabled: boolean): void { this.materials.setWireframe(enabled); this.dirty = true; }
+  setTheme(theme: 'dark' | 'light'): void {
+    this.lighting.setTheme(theme);
+    this.renderer.setClearColor(theme === 'dark' ? '#090d16' : '#f8fafc', 0);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+  }
 
   setActive(active: boolean): void {
     this.active = active;

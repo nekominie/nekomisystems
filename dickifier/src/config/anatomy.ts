@@ -4,7 +4,7 @@ export type AnatomySections = Pick<DickifierModel, AnatomyCategory>;
 
 export const DEFAULT_ANATOMY: AnatomySections = {
   dimensions: { length: 13.5, girth: 11.5, taperTop: 0.08, taperTopHeight: 0.75, taperBottom: 0.04, taperBottomHeight: 0.2 },
-  curvature: { direction: 'straight', degrees: 0, erectionAngle: 90 },
+  curvature: { direction: 'straight', degrees: 0, erectionAngle: 90, curveOrigin: 0.1 },
   glans: { length: 0.2, width: 1.08, coronaFlare: 0.25, coronaSlope: 0.35, frenulum: 0.4, urethraRidge: 0.45, tilt: 0, urethraSpread: 0.15, urethraWidth: 0.15, urethraDepth: 0.2 },
   foreskin: { isCircumcised: false, coverage: 0 },
   skin: { toneHex: '#d59e72', glansColorHex: '#bf7c88', roughness: 0.55, organicNoise: 0.3, veinIntensity: 0.3, veinBlur: 0.5, customVeinTexture: null, veinTextureType: 'normal', veinHeightTexture: null, veinMapBlur: 2 },
@@ -34,6 +34,7 @@ export const CATEGORY_CONTROLS: Record<AnatomyCategory, SliderControl[]> = {
   ],
   curvature: [
     control('degrees', 'Curvatura', 0, 60, 1, '°'),
+    control('curveOrigin', 'Origen de curvatura', 0.05, 0.85, 0.01),
     control('erectionAngle', 'Ángulo de erección', 45, 135, 1, '°'),
   ],
   glans: [

@@ -6,8 +6,13 @@ import VeinStudioModal from './VeinStudioModal.vue';
 import { CATEGORY_CONTROLS, CATEGORY_LABELS } from '../config/anatomy';
 import { getFocusZoneForControl, type AnatomyCategory, type AnatomyCurvature, type FocusZone } from '../types/dickifier';
 import { useDickifierStore } from '../stores/useDickifierStore';
+import { useI18nStore } from '../stores/useI18nStore';
+import { Palette, RotateCcw } from 'lucide-vue-next';
 
 const store = useDickifierStore();
+const i18nStore = useI18nStore();
+const { t, getCategoryLabel } = i18nStore;
+
 const emit = defineEmits<{
   veinsApplied: [];
   focusChange: [zone: FocusZone];
@@ -23,10 +28,14 @@ const vascularKeys = ['veinIntensity', 'veinBlur'];
 const controls = computed(() => CATEGORY_CONTROLS[category.value].filter((control) => category.value !== 'skin' || !vascularKeys.includes(control.key)));
 const veinControls = CATEGORY_CONTROLS.skin.filter((control) => vascularKeys.includes(control.key));
 const values = computed(() => currentModel.value[category.value] as unknown as Record<string, unknown>);
-const directions: { value: AnatomyCurvature['direction']; label: string }[] = [
-  { value: 'straight', label: 'Recta' }, { value: 'up', label: 'Arriba' },
-  { value: 'down', label: 'Abajo' }, { value: 'left', label: 'Izquierda' }, { value: 'right', label: 'Derecha' },
-];
+
+const directions = computed<{ value: AnatomyCurvature['direction']; label: string }[]>(() => [
+  { value: 'straight', label: t('badge.directions.straight') },
+  { value: 'up', label: t('badge.directions.up') },
+  { value: 'down', label: t('badge.directions.down') },
+  { value: 'left', label: t('badge.directions.left') },
+  { value: 'right', label: t('badge.directions.right') },
+]);
 
 function onInteractionStart(key: string) {
   const zone = getFocusZoneForControl(category.value, key);
@@ -75,21 +84,26 @@ function selectCategory(item: AnatomyCategory) {
 </script>
 
 <template>
-  <aside class="panel self-start overflow-hidden" aria-label="Inspector anatómico">
+  <aside class="panel self-start overflow-hidden" :aria-label="t('inspector.title')">
     <button class="flex w-full items-center justify-between gap-4 p-5 text-left"
       :aria-expanded="!collapsed" aria-controls="anatomy-controls" @click="collapsed = !collapsed">
-      <span><span class="eyebrow">PARÁMETROS DEL MODELO</span><span class="mt-1 block text-sm font-bold">Inspector anatómico</span></span>
+      <span>
+        <span class="eyebrow">{{ t('inspector.parameters') }}</span>
+        <span class="mt-1 block text-sm font-bold text-slate-800 dark:text-slate-100">{{ t('inspector.title') }}</span>
+      </span>
       <span class="text-slate-400" aria-hidden="true">{{ collapsed ? '+' : '−' }}</span>
     </button>
     <div v-show="!collapsed" id="anatomy-controls">
-      <nav class="flex flex-wrap gap-1 border-y border-slate-800 bg-slate-950/40 p-2" aria-label="Categorías del inspector">
+      <nav class="flex flex-wrap gap-1 border-y border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 p-2" aria-label="Categorías del inspector">
         <button v-for="item in categories" :key="item" class="category-button" :aria-pressed="category === item"
-          @click="selectCategory(item)">{{ CATEGORY_LABELS[item] }}</button>
+          @click="selectCategory(item)">{{ getCategoryLabel(item) }}</button>
       </nav>
       <div class="space-y-6 p-5">
-        <p v-if="category === 'dimensions'" class="text-xs leading-relaxed text-slate-400">Medidas en erección. El perímetro es la circunferencia, no el diámetro.</p>
-        <label v-if="category === 'curvature'" class="block space-y-2 text-xs text-slate-300">
-          <span>Dirección de la curvatura</span>
+        <p v-if="category === 'dimensions'" class="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          {{ t('inspector.dimensionsNote') }}
+        </p>
+        <label v-if="category === 'curvature'" class="block space-y-2 text-xs text-slate-700 dark:text-slate-300">
+          <span>{{ t('inspector.curvatureDirection') }}</span>
           <select :value="currentModel.curvature.direction" class="field w-full"
             @focus="onInteractionStart('direction')"
             @change="updateDirection"
@@ -98,23 +112,23 @@ function selectCategory(item: AnatomyCategory) {
           </select>
         </label>
         <template v-if="category === 'foreskin'">
-          <label class="flex cursor-pointer items-center justify-between gap-3 text-xs text-slate-300">
-            Modelo circuncidado
+          <label class="flex cursor-pointer items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-300">
+            {{ t('inspector.circumcisedYes') }}
             <input type="checkbox" class="size-4 accent-indigo-500" :checked="currentModel.foreskin.isCircumcised"
               @focus="onInteractionStart('isCircumcised')"
               @change="onInteractionStart('isCircumcised'); store.updateForeskin({ isCircumcised: ($event.target as HTMLInputElement).checked }); onInteractionEnd()"
               @blur="onInteractionEnd" />
           </label>
-          <p class="text-xs leading-relaxed text-slate-400">La cobertura va de retraído (0) a cubierto (1). En modelos circuncidados permanece en 0.</p>
+          <p class="text-xs leading-relaxed text-slate-500 dark:text-slate-400">La cobertura va de retraído (0) a cubierto (1). En modelos circuncidados permanece en 0.</p>
         </template>
         <div v-if="category === 'skin'" class="grid grid-cols-2 gap-3">
-          <label class="space-y-2 text-xs text-slate-300">Tono de piel
+          <label class="space-y-2 text-xs text-slate-700 dark:text-slate-300">{{ t('inspector.skinTone') }}
             <input type="color" :value="currentModel.skin.toneHex" class="color-input"
               @focus="onInteractionStart('toneHex')"
               @input="onInteractionStart('toneHex'); store.updateSkin({ toneHex: ($event.target as HTMLInputElement).value })"
               @blur="onInteractionEnd" />
           </label>
-          <label class="space-y-2 text-xs text-slate-300">Color del glande
+          <label class="space-y-2 text-xs text-slate-700 dark:text-slate-300">{{ t('inspector.glansColor') }}
             <input type="color" :value="currentModel.skin.glansColorHex" class="color-input"
               @focus="onInteractionStart('glansColorHex')"
               @input="onInteractionStart('glansColorHex'); store.updateSkin({ glansColorHex: ($event.target as HTMLInputElement).value })"
@@ -124,26 +138,36 @@ function selectCategory(item: AnatomyCategory) {
         <AnatomySlider v-for="control in controls" :id="`${category}-${control.key}`" :key="`${category}-${control.key}`"
           :control="control" :model-value="Number(values[control.key])"
           :disabled="(category === 'foreskin' && currentModel.foreskin.isCircumcised)
-            || (category === 'curvature' && control.key === 'degrees' && currentModel.curvature.direction === 'straight')"
+            || (category === 'curvature' && control.key === 'degrees' && currentModel.curvature.direction === 'straight')
+            || (category === 'curvature' && control.key === 'curveOrigin' && currentModel.curvature.direction === 'straight' && currentModel.curvature.erectionAngle === 90)"
           @update:model-value="updateSlider(control.key, $event)"
           @interaction-start="onInteractionStart(control.key)"
           @interaction-end="onInteractionEnd" />
-        <p v-if="category === 'glans'" class="text-xs leading-relaxed text-slate-500">Longitud: fracción del largo total. Ancho: proporción del diámetro. Meato y reborde: escala relativa de 0 a 1.</p>
+        <p v-if="category === 'glans'" class="text-xs leading-relaxed text-slate-400 dark:text-slate-500">Longitud: fracción del largo total. Ancho: proporción del diámetro. Meato y reborde: escala relativa de 0 a 1.</p>
         <section v-if="category === 'skin'" class="space-y-5 rounded-xl border border-indigo-400/30 bg-indigo-500/5 p-4" aria-label="Vascularización y venas">
-          <div><h3 class="text-sm font-semibold text-indigo-200">Vascularización y venas</h3><p class="mt-2 text-xs leading-6 text-slate-400">Diseña la superficie con trazos o patrones vasculares ilustrativos.</p></div>
-          <button class="primary-button w-full" data-testid="open-vein-studio" @click="showVeinStudio = true">🎨 Abrir Diseñador de Venas</button>
+          <div>
+            <h3 class="text-sm font-semibold text-indigo-700 dark:text-indigo-200">{{ t('inspector.veinStudio') }}</h3>
+            <p class="mt-2 text-xs leading-6 text-slate-500 dark:text-slate-400">Diseña la superficie con trazos o patrones vasculares ilustrativos.</p>
+          </div>
+          <button class="primary-button w-full gap-1.5" data-testid="open-vein-studio" @click="showVeinStudio = true">
+            <Palette class="size-4" />
+            <span>{{ t('inspector.advancedVeinEditor') }}</span>
+          </button>
           <AnatomySlider v-for="control in veinControls" :id="`skin-${control.key}`" :key="control.key" :control="control"
             :model-value="Number(values[control.key])"
             @update:model-value="updateSlider(control.key, $event)"
             @interaction-start="onInteractionStart(control.key)"
             @interaction-end="onInteractionEnd" />
           <p class="text-[10px] leading-6 text-slate-500">Con mapa personalizado, relieve y suavizado fino modulan normalScale sin regenerar la malla. El difuminado de bordes real se ajusta dentro del diseñador.</p>
-          <button v-if="currentModel.skin.customVeinTexture" class="secondary-button w-full text-rose-300" data-testid="remove-vein-map"
+          <button v-if="currentModel.skin.customVeinTexture" class="secondary-button w-full text-rose-500 dark:text-rose-300" data-testid="remove-vein-map"
             @click="store.updateSkin({ customVeinTexture: null, veinHeightTexture: null, veinTextureType: 'normal' })">Retirar mapa personalizado</button>
         </section>
       </div>
-      <div class="border-t border-slate-800 p-4">
-        <button class="secondary-button w-full" @click="store.resetCategory(category)">↺ Restablecer {{ CATEGORY_LABELS[category].toLowerCase() }}</button>
+      <div class="border-t border-slate-200 dark:border-slate-800 p-4">
+        <button class="secondary-button w-full gap-1.5" @click="store.resetCategory(category)">
+          <RotateCcw class="size-3.5" />
+          <span>{{ t('inspector.reset') }}</span>
+        </button>
       </div>
     </div>
   </aside>

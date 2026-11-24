@@ -8,9 +8,11 @@ const compiled = await build({
   stdin: {
     contents: `
       export { getFocusZoneForControl } from './dickifier/src/types/dickifier.ts';
-      export { calculateZoneCamera } from './dickifier/src/three/FocusSceneManager.ts';
+      export { calculateZoneCamera, PRESET_VIEWS } from './dickifier/src/three/FocusSceneManager.ts';
       export { AnatomyBuilder } from './dickifier/src/three/AnatomyBuilder.ts';
       export { useDickifierStore, createDefaultModel } from './dickifier/src/stores/useDickifierStore.ts';
+      export { es } from './dickifier/src/locales/es.ts';
+      export { en } from './dickifier/src/locales/en.ts';
       export { createPinia, setActivePinia } from 'pinia';
       export { Vector3, Box3 } from 'three';
     `,
@@ -27,9 +29,12 @@ const compiled = await build({
 const {
   getFocusZoneForControl,
   calculateZoneCamera,
+  PRESET_VIEWS,
   AnatomyBuilder,
   useDickifierStore,
   createDefaultModel,
+  es,
+  en,
   createPinia,
   setActivePinia,
   Vector3,
@@ -131,4 +136,18 @@ test('useDickifierStore maneja el estado de interacción, zona y fijación (pin)
 
   store.setFocusPreviewPinned(false);
   assert.equal(store.isFocusPreviewPinned, false);
+});
+
+test('PRESET_VIEWS incluye los 6 ángulos de cámara requeridos (incluyendo bottom)', () => {
+  assert.deepEqual(PRESET_VIEWS, ['front', 'side', 'back', 'top', 'bottom', 'perspective']);
+  assert.equal(PRESET_VIEWS.length, 6);
+});
+
+test('i18n: todas las vistas de focus tienen etiqueta en español e inglés', () => {
+  for (const view of PRESET_VIEWS) {
+    assert.ok(typeof es.focus.views[view] === 'string' && es.focus.views[view].length > 0, `es.focus.views.${view} debe existir`);
+    assert.ok(typeof en.focus.views[view] === 'string' && en.focus.views[view].length > 0, `en.focus.views.${view} debe existir`);
+  }
+  assert.equal(es.focus.views.bottom, 'Abajo');
+  assert.equal(en.focus.views.bottom, 'Bottom');
 });

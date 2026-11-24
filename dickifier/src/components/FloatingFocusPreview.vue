@@ -2,34 +2,45 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDickifierStore } from '../stores/useDickifierStore';
-import { FocusSceneManager } from '../three/FocusSceneManager';
-import type { FocusZone } from '../types/dickifier';
+import { useThemeStore } from '../stores/useThemeStore';
+import { useI18nStore } from '../stores/useI18nStore';
+import { FocusSceneManager, type CameraPresetView } from '../three/FocusSceneManager';
+import {
+  Camera,
+  Minimize2,
+  Maximize2,
+  GripHorizontal,
+} from 'lucide-vue-next';
 
 const store = useDickifierStore();
+const themeStore = useThemeStore();
+const i18nStore = useI18nStore();
+const { t } = i18nStore;
+
 const {
   currentModel,
   activeFocusZone,
   isInteractingSlider,
   isViewportInView,
-  isFocusPreviewPinned,
   activeTab,
 } = storeToRefs(store);
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const isVisible = ref(false);
 const isMobile = ref(false);
+const isMinimized = ref(false);
+const isDragging = ref(false);
+const position = ref<{ x: number; y: number } | null>(null);
+const currentCameraView = ref<CameraPresetView | null>(null);
+
 let manager: FocusSceneManager | null = null;
-let autoCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let startPointerX = 0;
+let startPointerY = 0;
+let startPanelX = 0;
+let startPanelY = 0;
 
-const ZONE_LABELS: Record<FocusZone, string> = {
-  glans: 'Glande',
-  shaft: 'Tronco',
-  base: 'Base',
-  curvature: 'Curvatura',
-  full: 'Completo',
-};
-
-const currentZoneLabel = computed(() => ZONE_LABELS[activeFocusZone.value] ?? 'Modelo');
+const currentZoneLabel = computed(() => t(`focus.zones.${activeFocusZone.value}`) || activeFocusZone.value);
+const currentViewLabel = computed(() => (currentCameraView.value ? t(`focus.views.${currentCameraView.value}`) : ''));
 
 function checkMobile() {
   if (typeof window !== 'undefined') {
@@ -37,94 +48,175 @@ function checkMobile() {
   }
 }
 
-function clearTimer() {
-  if (autoCloseTimer) {
-    clearTimeout(autoCloseTimer);
-    autoCloseTimer = null;
+function ensurePosition() {
+  if (typeof window === 'undefined') return;
+  const panelWidth = isMinimized.value ? 140 : 210;
+  const panelHeight = isMinimized.value ? 48 : 240;
+  const maxX = Math.max(0, window.innerWidth - panelWidth - 8);
+  const maxY = Math.max(0, window.innerHeight - panelHeight - 8);
+
+  if (!position.value) {
+    const defaultX = Math.max(8, window.innerWidth - (isMinimized.value ? 140 : 220) - 16);
+    const defaultY = Math.max(8, window.innerHeight - (isMinimized.value ? 60 : 250) - 20);
+    position.value = {
+      x: Math.max(8, Math.min(maxX, defaultX)),
+      y: Math.max(8, Math.min(maxY, defaultY)),
+    };
+  } else {
+    position.value = {
+      x: Math.max(8, Math.min(maxX, position.value.x)),
+      y: Math.max(8, Math.min(maxY, position.value.y)),
+    };
   }
 }
 
-function startAutoCloseTimer() {
-  clearTimer();
-  autoCloseTimer = setTimeout(() => {
-    if (!isFocusPreviewPinned.value) {
-      hidePreview();
-    }
-  }, 3500);
+function onWindowResize() {
+  checkMobile();
+  ensurePosition();
 }
 
 function showPreview() {
-  clearTimer();
+  ensurePosition();
   isVisible.value = true;
   manager?.setActive(true);
 }
 
 function hidePreview() {
-  clearTimer();
   isVisible.value = false;
   manager?.setActive(false);
 }
 
-function togglePin() {
-  const nextPinned = !isFocusPreviewPinned.value;
-  store.setFocusPreviewPinned(nextPinned);
-  if (nextPinned) {
+function toggleMinimize() {
+  isMinimized.value = !isMinimized.value;
+  ensurePosition();
+  if (!isMinimized.value) {
     showPreview();
-  } else if (!isInteractingSlider.value) {
-    startAutoCloseTimer();
   }
 }
 
-function closePreview() {
-  store.setFocusPreviewPinned(false);
-  hidePreview();
+function cycleCameraAngle() {
+  if (manager) {
+    currentCameraView.value = manager.cycleView(true);
+  }
 }
 
-// Observar cambios en el modelo anatómico para actualización en tiempo real
-watch(currentModel, (model) => {
-  manager?.updateModel(model);
-}, { deep: true });
+function onGripPointerDown(event: PointerEvent) {
+  if (event.button !== 0) return;
+  ensurePosition();
+  if (!position.value) return;
 
-// Observar cambios de zona para zoom y enfoque dinámico de la cámara
-watch(activeFocusZone, (zone) => {
-  manager?.setFocusZone(zone, true);
-});
+  isDragging.value = true;
+  startPointerX = event.clientX;
+  startPointerY = event.clientY;
+  startPanelX = position.value.x;
+  startPanelY = position.value.y;
 
-// Lógica de visibilidad interactiva
-watch(isInteractingSlider, (interacting) => {
-  if (interacting) {
-    if (isMobile.value || !isViewportInView.value || isFocusPreviewPinned.value) {
+  const target = event.currentTarget as HTMLElement | null;
+  if (target && target.setPointerCapture) {
+    try {
+      target.setPointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function onGripPointerMove(event: PointerEvent) {
+  if (!isDragging.value || !position.value) return;
+  const deltaX = event.clientX - startPointerX;
+  const deltaY = event.clientY - startPointerY;
+  const newX = startPanelX + deltaX;
+  const newY = startPanelY + deltaY;
+
+  const panelWidth = isMinimized.value ? 140 : 210;
+  const panelHeight = isMinimized.value ? 48 : 240;
+  const maxX = Math.max(0, window.innerWidth - panelWidth - 8);
+  const maxY = Math.max(0, window.innerHeight - panelHeight - 8);
+
+  position.value = {
+    x: Math.max(8, Math.min(maxX, newX)),
+    y: Math.max(8, Math.min(maxY, newY)),
+  };
+}
+
+function onGripPointerUp(event: PointerEvent) {
+  if (!isDragging.value) return;
+  isDragging.value = false;
+  const target = event.currentTarget as HTMLElement | null;
+  if (target && target.releasePointerCapture) {
+    try {
+      target.releasePointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+// Watcher de visibilidad del canvas principal:
+// Cuando se pierde de vista el canvas principal (scrolleando hacia abajo en el Estudio),
+// se muestra siempre automáticamente. Cuando el canvas vuelve a entrar en vista, desaparece.
+watch(
+  isViewportInView,
+  (inView) => {
+    if (inView) {
+      hidePreview();
+    } else if (activeTab.value === 'studio') {
       showPreview();
     }
-  } else {
-    if (isVisible.value && !isFocusPreviewPinned.value) {
-      startAutoCloseTimer();
-    }
-  }
-});
+  },
+  { immediate: true },
+);
 
-watch(isFocusPreviewPinned, (pinned) => {
-  if (pinned) {
-    showPreview();
-  }
-});
-
+// Si se cambia de pestaña en la aplicación:
 watch(activeTab, (tab) => {
   if (tab !== 'studio') {
     hidePreview();
+  } else if (!isViewportInView.value) {
+    showPreview();
   }
 });
 
+// Si el usuario interactúa con un slider mientras el canvas está fuera de vista:
+watch(isInteractingSlider, (interacting) => {
+  if (activeTab.value !== 'studio') return;
+  if (interacting && !isViewportInView.value) {
+    showPreview();
+  }
+});
+
+// Actualiza la geometría 3D en tiempo real cuando cambia el modelo, sin mover la cámara.
+watch(
+  currentModel,
+  (model) => {
+    manager?.updateModel(model);
+  },
+  { deep: true },
+);
+
+watch(() => themeStore.theme, (theme) => manager?.setTheme(theme));
+
 onMounted(() => {
   checkMobile();
-  window.addEventListener('resize', checkMobile);
+  ensurePosition();
+  window.addEventListener('resize', onWindowResize);
 
   if (canvasRef.value) {
     try {
       manager = new FocusSceneManager(canvasRef.value);
+      manager.setTheme(themeStore.theme);
       manager.updateModel(currentModel.value);
       manager.setFocusZone(activeFocusZone.value, false);
-      manager.setActive(isVisible.value);
+
+      // Invalida la etiqueta al mover manualmente la cámara
+      manager.onManualControl = () => {
+        currentCameraView.value = null;
+      };
+
+      if (!isViewportInView.value && activeTab.value === 'studio') {
+        showPreview();
+      } else {
+        manager.setActive(false);
+      }
     } catch (error) {
       console.warn('No se pudo inicializar FocusSceneManager en el visor flotante:', error);
     }
@@ -132,8 +224,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  clearTimer();
-  window.removeEventListener('resize', checkMobile);
+  window.removeEventListener('resize', onWindowResize);
   manager?.dispose();
   manager = null;
 });
@@ -141,67 +232,124 @@ onUnmounted(() => {
 
 <template>
   <aside
-    class="fixed bottom-4 right-4 z-40 sm:bottom-6 sm:right-6 w-48 sm:w-52 rounded-2xl border border-indigo-500/30 bg-slate-950/85 backdrop-blur-md shadow-2xl p-2 select-none transition-all duration-300 ease-in-out"
+    data-testid="floating-focus-preview"
+    class="fixed z-40 rounded-2xl border border-indigo-500/30 bg-white/95 dark:bg-slate-950/85 backdrop-blur-md shadow-2xl p-2 select-none"
     :class="[
-      isVisible ? 'opacity-100 translate-y-0 pointer-events-auto scale-100' : 'opacity-0 translate-y-3 pointer-events-none scale-95'
+      isMinimized ? 'w-auto' : 'w-48 sm:w-56',
+      isVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',
+      isDragging ? 'transition-none' : 'transition-opacity duration-200'
     ]"
+    :style="position ? { transform: `translate3d(${position.x}px, ${position.y}px, 0)`, left: 0, top: 0 } : {}"
     role="region"
-    aria-label="Vista previa flotante con enfoque anatómico"
+    :aria-label="t('focus.tooltip')"
   >
-    <!-- Header -->
-    <div class="flex items-center justify-between gap-1.5 pb-2 px-1">
-      <!-- Chip de Enfoque con punto pulsante -->
-      <div
-        class="flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5"
-        :title="`Enfoque: ${currentZoneLabel}`"
+    <!-- Estado Minimizado: Pastilla compacta con Grip -->
+    <div v-if="isMinimized" class="flex items-center gap-2 px-1 py-0.5">
+      <button
+        type="button"
+        class="cursor-grab active:cursor-grabbing touch-none select-none p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800/60 inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+        :title="t('focus.dragHandle')"
+        :aria-label="t('focus.dragHandle')"
+        @pointerdown="onGripPointerDown"
+        @pointermove="onGripPointerMove"
+        @pointerup="onGripPointerUp"
+        @pointercancel="onGripPointerUp"
       >
-        <span class="size-1.5 rounded-full bg-indigo-400 animate-pulse" aria-hidden="true"></span>
-        <span class="font-mono text-[10px] font-semibold text-indigo-200 truncate max-w-[85px] sm:max-w-[100px]">
-          Enfoque: {{ currentZoneLabel }}
-        </span>
-      </div>
-
-      <!-- Botones de acción -->
-      <div class="flex items-center gap-1">
-        <!-- Botón Fijar (Pin) -->
-        <button
-          type="button"
-          class="size-6 inline-flex items-center justify-center rounded-lg text-xs transition"
-          :class="[
-            isFocusPreviewPinned
-              ? 'bg-indigo-500/30 text-indigo-300 shadow-sm border border-indigo-400/40'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-          ]"
-          :title="isFocusPreviewPinned ? 'Desfijar recuadro (auto-cierre activado)' : 'Fijar recuadro en pantalla'"
-          :aria-pressed="isFocusPreviewPinned"
-          aria-label="Fijar vista previa"
-          @click="togglePin"
-        >
-          <span class="text-[12px]" aria-hidden="true">📌</span>
-        </button>
-
-        <!-- Botón Cerrar (×) -->
-        <button
-          type="button"
-          class="size-6 inline-flex items-center justify-center rounded-lg text-xs text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition"
-          title="Cerrar vista previa"
-          aria-label="Cerrar vista previa"
-          @click="closePreview"
-        >
-          <span class="text-sm font-bold leading-none" aria-hidden="true">×</span>
-        </button>
-      </div>
+        <GripHorizontal class="size-4" />
+      </button>
+      <button
+        type="button"
+        class="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-300"
+        :title="t('focus.maximize')"
+        @click="toggleMinimize"
+      >
+        <Camera class="size-3.5 text-indigo-600 dark:text-indigo-400" />
+        <span class="truncate font-mono text-[10px] font-semibold max-w-[80px]">{{ currentZoneLabel }}</span>
+        <span v-if="currentViewLabel" class="text-[9px] font-mono text-slate-400">({{ currentViewLabel }})</span>
+      </button>
+      <button
+        type="button"
+        class="size-6 inline-flex items-center justify-center rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60"
+        :title="t('focus.maximize')"
+        :aria-label="t('focus.maximize')"
+        @click="toggleMinimize"
+      >
+        <Maximize2 class="size-3.5" />
+      </button>
     </div>
 
-    <!-- Mini WebGL Canvas -->
-    <div class="relative w-[180px] h-[180px] mx-auto rounded-xl overflow-hidden bg-slate-950/60 border border-slate-800/80 shadow-inner">
-      <canvas
-        ref="canvasRef"
-        width="180"
-        height="180"
-        class="block size-[180px] touch-none"
-        aria-label="Mini-visor anatómico en tiempo real"
-      ></canvas>
+    <!-- Estado Expandido: Encabezado con Grip y Controles -->
+    <div v-show="!isMinimized">
+      <div class="flex items-center justify-between gap-1 pb-2 px-0.5">
+        <div class="flex items-center gap-1 min-w-0">
+          <!-- Grip Handle para arrastrar libremente -->
+          <button
+            type="button"
+            class="cursor-grab active:cursor-grabbing touch-none select-none p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800/60 inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            :title="t('focus.dragHandle')"
+            :aria-label="t('focus.dragHandle')"
+            @pointerdown="onGripPointerDown"
+            @pointermove="onGripPointerMove"
+            @pointerup="onGripPointerUp"
+            @pointercancel="onGripPointerUp"
+          >
+            <GripHorizontal class="size-4" />
+          </button>
+
+          <!-- Chip de Enfoque con punto pulsante -->
+          <div
+            class="flex items-center gap-1 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 min-w-0"
+            :title="`${t('focus.title')}: ${currentZoneLabel}`"
+          >
+            <span class="size-1.5 rounded-full bg-indigo-400 animate-pulse shrink-0" aria-hidden="true"></span>
+            <span class="truncate font-mono text-[10px] font-semibold text-indigo-700 dark:text-indigo-200 max-w-[65px] sm:max-w-[75px]">
+              {{ currentZoneLabel }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Botones de acción ergonómicos -->
+        <div class="flex items-center gap-0.5 shrink-0">
+          <!-- Botón Alternar Cámara Cíclico -->
+          <button
+            type="button"
+            class="size-6 inline-flex items-center justify-center rounded-lg text-xs text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition"
+            :title="currentViewLabel ? `${t('focus.cycleView')}: ${currentViewLabel}` : t('focus.cycleView')"
+            :aria-label="currentViewLabel ? `${t('focus.cycleView')}: ${currentViewLabel}` : t('focus.cycleView')"
+            @click="cycleCameraAngle"
+          >
+            <Camera class="size-3.5" />
+          </button>
+
+          <!-- Botón Minimizar -->
+          <button
+            type="button"
+            class="size-6 inline-flex items-center justify-center rounded-lg text-xs text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition"
+            :title="t('focus.minimize')"
+            :aria-label="t('focus.minimize')"
+            @click="toggleMinimize"
+          >
+            <Minimize2 class="size-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Mini WebGL Canvas -->
+      <div class="relative w-[180px] h-[180px] sm:w-[200px] sm:h-[200px] mx-auto rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 shadow-inner">
+        <canvas
+          ref="canvasRef"
+          width="200"
+          height="200"
+          class="block size-full touch-none"
+          :aria-label="t('focus.tooltip')"
+        ></canvas>
+        <span
+          v-if="currentViewLabel"
+          class="pointer-events-none absolute bottom-1 right-1.5 font-mono text-[9px] text-slate-500 dark:text-slate-400 bg-white/70 dark:bg-slate-900/70 px-1 rounded backdrop-blur-xs transition-opacity duration-150"
+        >
+          {{ currentViewLabel }}
+        </span>
+      </div>
     </div>
   </aside>
 </template>

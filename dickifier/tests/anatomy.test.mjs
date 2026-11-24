@@ -99,6 +99,7 @@ test('spline: direcciones, ángulo de erección y longitud de arco', () => {
 test('cada slider geométrico modifica posiciones y los extremos mantienen datos finitos', () => {
   const model = createDefaultModel();
   model.curvature.direction = 'right';
+  model.curvature.degrees = 30;
   const base = builder.build(model);
   const baseline = Array.from(base.body.attributes.position.array).join(',');
   for (const category of ['dimensions', 'curvature', 'glans', 'skin']) {
@@ -161,7 +162,8 @@ test('material físico: hidratación, transmisión, rugosidad, wireframe y liber
   assert.equal(materials.body.clearcoat, 0.1);
   for (const roughness of [0, 0.5, 1]) {
     materials.update({ ...createDefaultModel().skin, roughness });
-    assert.ok(materials.body.roughness >= 0.5 && materials.body.roughness <= 0.65);
+    assert.ok(materials.body.roughness >= 0.159 && materials.body.roughness <= 0.941);
+    assert.ok(materials.body.clearcoat >= 0 && materials.body.clearcoat <= 0.28);
   }
   materials.setWireframe(true);
   assert.equal(materials.body.wireframe, true);

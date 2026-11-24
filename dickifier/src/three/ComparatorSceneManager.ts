@@ -1,8 +1,7 @@
 import {
   Box3, CanvasTexture, DoubleSide, Group, MathUtils, Mesh, MeshBasicMaterial,
-  PMREMGenerator, Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget,
+  Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3,
 } from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { ComparisonEntry, ComparisonLayout } from '../stores/useComparatorStore';
 import { AnatomyBuilder } from './AnatomyBuilder';
 import { DermalMaterials } from './Materials';
@@ -15,6 +14,7 @@ export interface ComparisonSettings {
   spacing: number;
   ghostIds: string[];
   wireframe: boolean;
+  showCurvature: boolean;
 }
 interface RenderedEntry {
   key: string;
@@ -35,48 +35,22 @@ export class ComparatorSceneManager extends SceneManager {
   private readonly anatomyBuilder = new AnatomyBuilder();
   private readonly records = new Map<string, RenderedEntry>();
   private readonly references = new ReferenceObjectsBuilder();
-  private environmentTarget: WebGLRenderTarget | null = null;
   private readonly viewportSize = new Vector2();
   private readonly labelPosition = new Vector3();
+  private currentTheme: 'dark' | 'light' = 'dark';
   private pending: { entries: ComparisonEntry[]; settings: ComparisonSettings } | null = null;
   private referenceType: ReferenceType = 'none';
   private rulerRequested = true;
   private needsLayout = false;
   private lastEntries: ComparisonEntry[] = [];
-  private settings: ComparisonSettings = { layout: 'line', spacing: 12, ghostIds: [], wireframe: false };
+  private settings: ComparisonSettings = { layout: 'line', spacing: 12, ghostIds: [], wireframe: false, showCurvature: false };
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(private readonly comparisonCanvas: HTMLCanvasElement,
     private readonly reportContext: (message: string) => void = () => {}) {
     super(comparisonCanvas, reportContext, { maxDistance: 1500, far: 4000 });
-    try {
-      this.prepareEnvironment();
-      comparisonCanvas.addEventListener('webglcontextrestored', this.restoreEnvironment);
-    } catch (error) {
-      super.dispose();
-      throw error;
-    }
+    this.scene.environment = null;
   }
-
-  private prepareEnvironment(): void {
-    const room = new RoomEnvironment();
-    const generator = new PMREMGenerator(this.renderer);
-    try {
-      const next = generator.fromScene(room, 0.04);
-      this.environmentTarget?.dispose();
-      this.environmentTarget = next;
-      this.scene.environment = this.environmentTarget.texture;
-    } finally {
-      room.dispose();
-      generator.dispose();
-    }
-  }
-
-  private readonly restoreEnvironment = (): void => {
-    if (this.disposed) return;
-    try { this.prepareEnvironment(); this.invalidate(); }
-    catch { this.reportContext('No se pudo recuperar la iluminación WebGL. Vuelve a abrir el comparador.'); }
-  };
 
   setModels(entries: ComparisonEntry[], settings: ComparisonSettings): void {
     if (this.disposed) return;
@@ -93,8 +67,17 @@ export class ComparatorSceneManager extends SceneManager {
     this.invalidate();
   }
 
-  private createEntry(entry: ComparisonEntry, signature: string): RenderedEntry {
-    const geometry = this.anatomyBuilder.build(entry.model);
+  private createEntry(entry: ComparisonEntry, signature: string, settings: ComparisonSettings): RenderedEntry {
+    const modelToBuild = settings.showCurvature ? entry.model : {
+      ...entry.model,
+      curvature: {
+        ...entry.model.curvature,
+        direction: 'straight' as const,
+        degrees: 0,
+        erectionAngle: 90,
+      },
+    };
+    const geometry = this.anatomyBuilder.build(modelToBuild);
     const materials = new DermalMaterials();
     materials.update(entry.model.skin, this.invalidate);
     const root = new Group(), content = new Group();
@@ -116,23 +99,49 @@ export class ComparatorSceneManager extends SceneManager {
 
   private createLabel(entry: ComparisonEntry): Sprite | null {
     const canvas = document.createElement('canvas');
-    canvas.width = 640; canvas.height = 128;
+    canvas.width = 512;
+    canvas.height = 136;
     const context = canvas.getContext('2d');
     if (!context) return null;
-    context.fillStyle = '#0b1223ee'; context.fillRect(0, 0, 640, 128);
-    context.strokeStyle = '#6366f180'; context.strokeRect(1, 1, 638, 126);
-    context.fillStyle = '#eef2ff'; context.font = '600 34px sans-serif';
+
+    context.clearRect(0, 0, 512, 136);
     context.textAlign = 'center';
+    context.lineJoin = 'round';
+
+    const isDark = this.currentTheme === 'dark';
+
+    // Nombre con contorno protector adaptable al tema
+    context.font = '700 32px sans-serif';
     const fullName = `#${entry.order} ${entry.model.name}`;
     let name = fullName;
-    while (context.measureText(name).width > 604 && name.length > 2) name = `${name.slice(0, -2)}…`;
-    context.fillText(name, 320, 47);
-    context.fillStyle = '#a5b4fc'; context.font = '28px monospace';
-    context.fillText(`L ${entry.model.dimensions.length.toFixed(1)} cm / P ${entry.model.dimensions.girth.toFixed(1)} cm`, 320, 96);
+    while (context.measureText(name).width > 484 && name.length > 2) {
+      name = `${name.slice(0, -2)}…`;
+    }
+    context.lineWidth = 8;
+    context.strokeStyle = isDark ? 'rgba(9, 13, 22, 0.92)' : 'rgba(255, 255, 255, 0.95)';
+    context.strokeText(name, 256, 54);
+    context.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+    context.fillText(name, 256, 54);
+
+    // Métricas
+    const metricsText = `L ${entry.model.dimensions.length.toFixed(1)} · P ${entry.model.dimensions.girth.toFixed(1)} cm`;
+    context.font = '600 24px monospace';
+    context.lineWidth = 7;
+    context.strokeStyle = isDark ? 'rgba(9, 13, 22, 0.92)' : 'rgba(255, 255, 255, 0.95)';
+    context.strokeText(metricsText, 256, 102);
+    context.fillStyle = isDark ? '#a5b4fc' : '#4338ca';
+    context.fillText(metricsText, 256, 102);
+
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
-    const label = new Sprite(new SpriteMaterial({ map: texture, depthWrite: false }));
-    label.scale.set(7, 1.4, 1);
+    const label = new Sprite(new SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    }));
+    label.renderOrder = 25;
+    label.scale.set(5.12, 1.36, 1);
     return label;
   }
 
@@ -158,12 +167,12 @@ export class ComparatorSceneManager extends SceneManager {
       this.records.delete(key);
     }
     for (const entry of entries) {
-      const signature = JSON.stringify(entry.model);
+      const signature = JSON.stringify([entry.model, settings.showCurvature]);
       const previous = this.records.get(entry.key);
       if (previous?.signature === signature) continue;
       const position = previous?.root.position.clone();
       if (previous) this.disposeEntry(previous);
-      const record = this.createEntry(entry, signature);
+      const record = this.createEntry(entry, signature, settings);
       if (position) record.root.position.copy(position);
       this.records.set(entry.key, record);
     }
@@ -250,9 +259,14 @@ export class ComparatorSceneManager extends SceneManager {
       const visibleHeight = this.camera === this.perspective
         ? 2 * this.camera.position.distanceTo(this.labelPosition) * Math.tan(MathUtils.degToRad(this.perspective.fov / 2))
         : (this.orthographic.top - this.orthographic.bottom) / this.orthographic.zoom;
-      const height = visibleHeight * 38 / Math.max(1, this.viewportSize.y);
-      if (Math.abs(record.label.scale.y - height) > 1e-5) {
-        record.label.scale.set(height * 5, height, 1);
+      const height = visibleHeight * 42 / Math.max(1, this.viewportSize.y);
+      const aspect = 512 / 136;
+      const idealWidth = height * aspect;
+      const maxLabelWidth = this.settings.layout === 'line' ? this.settings.spacing * 0.88 : idealWidth;
+      const finalWidth = Math.min(idealWidth, maxLabelWidth);
+      const finalHeight = finalWidth / aspect;
+      if (Math.abs(record.label.scale.y - finalHeight) > 1e-5 || Math.abs(record.label.scale.x - finalWidth) > 1e-5) {
+        record.label.scale.set(finalWidth, finalHeight, 1);
         moving = true;
       }
     }
@@ -289,15 +303,41 @@ export class ComparatorSceneManager extends SceneManager {
     super.resetCamera();
   }
 
+  override setTheme(theme: 'dark' | 'light'): void {
+    super.setTheme(theme);
+    if (this.currentTheme !== theme) {
+      this.currentTheme = theme;
+      for (const entry of this.lastEntries) {
+        const record = this.records.get(entry.key);
+        if (!record) continue;
+        if (record.label) {
+          record.label.material.map?.dispose();
+          record.label.material.dispose();
+          record.label.removeFromParent();
+        }
+        const nextLabel = this.createLabel(entry);
+        if (nextLabel) {
+          nextLabel.visible = this.settings.layout !== 'ghost';
+          nextLabel.position.set(
+            (record.bounds.min.x + record.bounds.max.x) / 2,
+            record.bounds.max.y + record.content.position.y + 1.4,
+            0
+          );
+          record.root.add(nextLabel);
+        }
+        record.label = nextLabel;
+      }
+      this.invalidate();
+    }
+  }
+
   override dispose(): void {
     if (this.disposed) return;
-    this.comparisonCanvas.removeEventListener('webglcontextrestored', this.restoreEnvironment);
     this.pending = null;
     this.records.forEach((record) => this.disposeEntry(record));
     this.records.clear();
     this.references.dispose();
     this.scene.environment = null;
-    this.environmentTarget?.dispose();
     super.dispose();
   }
 }

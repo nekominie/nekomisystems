@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { AuthUser } from '../types/dickifier';
+import type { AuthUser, CommunityModelSummary } from '../types/dickifier';
 
 const JWT_STORAGE_KEY = 'dickifier_jwt';
 const USER_STORAGE_KEY = 'dickifier_user';
@@ -8,9 +8,21 @@ const EDIT_TOKENS_KEY = 'dickifier_edit_tokens';
 const VOTED_MODELS_KEY = 'dickifier_voted_models';
 const VOTER_FP_KEY = 'dickifier_voter_fp';
 
+function getStorage(): Storage | null {
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
+      return globalThis.localStorage;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 function loadStoredUser(): AuthUser | null {
   try {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    const storage = getStorage();
+    const raw = storage ? storage.getItem(USER_STORAGE_KEY) : null;
     return raw ? (JSON.parse(raw) as AuthUser) : null;
   } catch {
     return null;
@@ -19,7 +31,8 @@ function loadStoredUser(): AuthUser | null {
 
 function loadEditTokens(): Record<string, string> {
   try {
-    const raw = localStorage.getItem(EDIT_TOKENS_KEY);
+    const storage = getStorage();
+    const raw = storage ? storage.getItem(EDIT_TOKENS_KEY) : null;
     return raw ? (JSON.parse(raw) as Record<string, string>) : {};
   } catch {
     return {};
@@ -28,7 +41,8 @@ function loadEditTokens(): Record<string, string> {
 
 function loadVotedModels(): string[] {
   try {
-    const raw = localStorage.getItem(VOTED_MODELS_KEY);
+    const storage = getStorage();
+    const raw = storage ? storage.getItem(VOTED_MODELS_KEY) : null;
     return raw ? (JSON.parse(raw) as string[]) : [];
   } catch {
     return [];
@@ -37,10 +51,10 @@ function loadVotedModels(): string[] {
 
 function getOrCreateVoterFingerprint(): string {
   try {
-    let fp = localStorage.getItem(VOTER_FP_KEY);
+    const storage = getStorage();
+    let fp = storage ? storage.getItem(VOTER_FP_KEY) : null;
     if (!fp) {
       fp = `browser-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      localStorage.setItem(VOTER_FP_KEY, fp);
     }
     return fp;
   } catch {
@@ -49,8 +63,10 @@ function getOrCreateVoterFingerprint(): string {
 }
 
 export const useAuthStore = defineStore('dickifier-auth', () => {
-  const token = ref<string | null>(localStorage.getItem(JWT_STORAGE_KEY));
+  const token = ref<string | null>(getStorage()?.getItem(JWT_STORAGE_KEY) ?? null);
   const currentUser = ref<AuthUser | null>(loadStoredUser());
+  const userModels = ref<CommunityModelSummary[]>([]);
+  const cloudWorkspaceDraft = ref<{ model: unknown; updatedAt: string | null } | null>(null);
   const anonymousTokens = ref<Record<string, string>>(loadEditTokens());
   const votedModelIds = ref<string[]>(loadVotedModels());
   const voterFingerprint = ref<string>(getOrCreateVoterFingerprint());
@@ -69,6 +85,21 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
     return anonymousTokens.value[modelId];
   }
 
+  function canEditCommunityModel(modelId: string): boolean {
+    if (!modelId) return false;
+    if (hasEditToken(modelId)) return true;
+    if (isAuthenticated.value && userModels.value.some((m) => m.id === modelId)) {
+      return true;
+    }
+    return false;
+  }
+
+  function addUserModel(model: CommunityModelSummary) {
+    if (!userModels.value.some((m) => m.id === model.id)) {
+      userModels.value.push(model);
+    }
+  }
+
   function hasVoted(modelId: string): boolean {
     return votedModelIds.value.includes(modelId);
   }
@@ -76,7 +107,7 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
   function saveAnonymousToken(modelId: string, editToken: string) {
     anonymousTokens.value[modelId] = editToken;
     try {
-      localStorage.setItem(EDIT_TOKENS_KEY, JSON.stringify(anonymousTokens.value));
+      getStorage()?.setItem(EDIT_TOKENS_KEY, JSON.stringify(anonymousTokens.value));
     } catch {
       // ignore local storage errors
     }
@@ -86,7 +117,9 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
     if (!votedModelIds.value.includes(modelId)) {
       votedModelIds.value.push(modelId);
       try {
-        localStorage.setItem(VOTED_MODELS_KEY, JSON.stringify(votedModelIds.value));
+        const storage = getStorage();
+        storage?.setItem(VOTED_MODELS_KEY, JSON.stringify(votedModelIds.value));
+        storage?.setItem(VOTER_FP_KEY, voterFingerprint.value);
       } catch {
         // ignore
       }
@@ -108,8 +141,10 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
     token.value = data.token;
     currentUser.value = data.user;
 
-    localStorage.setItem(JWT_STORAGE_KEY, data.token);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+    const storage = getStorage();
+    storage?.setItem(JWT_STORAGE_KEY, data.token);
+    storage?.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+    await checkSession();
     isAuthModalOpen.value = false;
   }
 
@@ -132,21 +167,28 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
     token.value = data.token;
     currentUser.value = data.user;
 
-    localStorage.setItem(JWT_STORAGE_KEY, data.token);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+    const storage = getStorage();
+    storage?.setItem(JWT_STORAGE_KEY, data.token);
+    storage?.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+    await checkSession();
     isAuthModalOpen.value = false;
   }
 
   function logout() {
     token.value = null;
     currentUser.value = null;
-    localStorage.removeItem(JWT_STORAGE_KEY);
-    localStorage.removeItem(USER_STORAGE_KEY);
+    userModels.value = [];
+    cloudWorkspaceDraft.value = null;
+    const storage = getStorage();
+    storage?.removeItem(JWT_STORAGE_KEY);
+    storage?.removeItem(USER_STORAGE_KEY);
   }
 
   async function checkSession(): Promise<void> {
     if (!token.value) {
       currentUser.value = null;
+      userModels.value = [];
+      cloudWorkspaceDraft.value = null;
       return;
     }
 
@@ -161,7 +203,11 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
       if (res.ok) {
         const data = await res.json();
         currentUser.value = data.user;
-        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+        userModels.value = (data.models as CommunityModelSummary[]) || [];
+        cloudWorkspaceDraft.value = data.workspaceDraft
+          ? { model: data.workspaceDraft, updatedAt: data.workspaceDraftUpdatedAt ?? null }
+          : null;
+        getStorage()?.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
       } else if (res.status === 401 || res.status === 403) {
         logout();
       }
@@ -191,6 +237,8 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
   return {
     token,
     currentUser,
+    userModels,
+    cloudWorkspaceDraft,
     anonymousTokens,
     votedModelIds,
     voterFingerprint,
@@ -200,6 +248,8 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
     isAuthenticated,
     hasEditToken,
     getEditToken,
+    canEditCommunityModel,
+    addUserModel,
     hasVoted,
     saveAnonymousToken,
     markVoted,

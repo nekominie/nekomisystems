@@ -31,6 +31,7 @@ export const useComparatorStore = defineStore('dickifier-comparator', {
     showRuler: true,
     is2D: false,
     wireframe: false,
+    showCurvature: false,
     ghostIds: [] as string[],
   }),
   getters: {
@@ -74,6 +75,9 @@ export const useComparatorStore = defineStore('dickifier-comparator', {
       pair[slot] = key;
       this.ghostIds = pair;
       this.repairGhostPair();
+    },
+    toggleCurvature() {
+      this.showCurvature = !this.showCurvature;
     },
   },
 });

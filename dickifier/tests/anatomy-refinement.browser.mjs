@@ -68,6 +68,25 @@ export async function verifyAnatomyRefinement({ evaluate, send, sleep, until }) 
   const anchoredPath = join(tmpdir(), 'phallolab-anatomy-anchored-135.png');
   await writeFile(anchoredPath, Buffer.from(anchored.data, 'base64'));
   console.log(`Screenshot: ${anchoredPath}`);
+  for (const coverage of [0, 0.55, 1]) {
+    await evaluate(`(async () => {
+      testViewport.store.updateCurvature({ erectionAngle: 90 });
+      testViewport.store.updateForeskin({ isCircumcised: false, coverage: ${coverage} });
+      await nextFrames();
+      const model = testViewport.store.currentModel;
+      const targetY = model.dimensions.length * (1 - model.glans.length * 0.45);
+      testManager.controls.target.set(0, targetY, 0);
+      testManager.camera.position.set(3.5, targetY + 0.6, 7);
+      testManager.controls.update();
+      if (!testManager.foreskin?.geometry) throw new Error('Prepucio no generado');
+    })()`);
+    await sleep(150);
+    const covered = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    const coveredPath = join(tmpdir(), `phallolab-coronal-contour-${coverage}.png`);
+    await writeFile(coveredPath, Buffer.from(covered.data, 'base64'));
+    console.log(`Screenshot: ${coveredPath}`);
+  }
+  console.log('PASS: render anatómico con prepucio retraído, parcial y completo');
   await evaluate(`(async () => {
     clickLabel('Piel'); await nextFrames();
     const noise = document.querySelector('#skin-organicNoise');

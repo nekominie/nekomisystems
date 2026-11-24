@@ -45,6 +45,7 @@ export function parseModel(value: unknown): DickifierModel | null {
     || !Object.keys(DEFAULT_ANATOMY).every((key) => isRecord(value[key]))) return null;
   return {
     id: value.id, name: value.name.trim().slice(0, 80),
+    ...(typeof value.shortCode === 'string' && value.shortCode ? { shortCode: value.shortCode } : {}),
     createdAt: new Date(value.createdAt).toISOString(), updatedAt: new Date(value.updatedAt).toISOString(),
     dimensions: normalizeSection('dimensions', value.dimensions, DEFAULT_ANATOMY.dimensions),
     curvature: normalizeSection('curvature', value.curvature, DEFAULT_ANATOMY.curvature),

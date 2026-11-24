@@ -121,7 +121,58 @@ test('cuerpo esponjoso produce un relieve positivo longitudinal regulable', () =
   dispose(lower); dispose(upper);
 });
 
-test('ruido dérmico es determinista, submilimétrico y se desvanece antes de la mucosa', () => {
+test('la piel reproduce la silueta de la corona con una separación fina en toda cobertura', () => {
+  for (const coverage of [0.4, 0.7, 1]) for (const flare of [0, 0.5, 1]) {
+    const model = isolated(), radius = model.dimensions.girth / (2 * Math.PI);
+    model.foreskin.isCircumcised = false;
+    model.foreskin.coverage = coverage;
+    model.glans.coronaFlare = flare;
+    const result = builder.build(model);
+    const bodyCrest = Math.max(...Array.from({ length: 48 }, (_, i) => Math.abs(vertex(result.body, 64 + i, 12).x)));
+    const skinCrest = Math.max(...Array.from({ length: 65 }, (_, i) => Math.abs(vertex(result.foreskin, i, 12).x)));
+    assert.ok(skinCrest > bodyCrest, `corona cubierta: ${coverage}/${flare}`);
+    assert.ok(skinCrest - bodyCrest < radius * 0.075, `piel demasiado gruesa: ${coverage}/${flare}`);
+    dispose(result);
+  }
+});
+
+test('el prepucio conserva la inclinación axial de la corona subyacente', () => {
+  const model = isolated();
+  model.foreskin.isCircumcised = false; model.foreskin.coverage = 0.7;
+  model.glans.coronaSlope = 0;
+  const flat = builder.build(model);
+  model.glans.coronaSlope = 1;
+  const sloped = builder.build(model);
+  const start = 1 - model.glans.length;
+  const from = start - 0.075, end = start + model.glans.length * (0.035 + 0.7 * 0.995);
+  for (const row of [24, 32, 40]) {
+    const t = from + (end - from) * row / 64;
+    const s = (t - start) / model.glans.length;
+    // Comparar con el anillo más cercano del cuerpo, no con una copia del perfil matemático.
+    const bodyRow = 64 + Math.round(48 * (1 - (1 - s) ** (2 / 3)));
+    const bodyDrop = vertex(flat.body, bodyRow, 24).y - vertex(sloped.body, bodyRow, 24).y;
+    const skinDrop = vertex(flat.foreskin, row, 24).y - vertex(sloped.foreskin, row, 24).y;
+    assert.ok(Math.abs(skinDrop - bodyDrop) < 0.065, `corona desalineada: ${row}`);
+  }
+  dispose(flat); dispose(sloped);
+});
+
+test('el meato comienza en la transición del frenillo y no deforma el dorso', () => {
+  const model = isolated();
+  model.glans.frenulum = 1; model.glans.urethraDepth = 0;
+  const closed = builder.build(model);
+  model.glans.urethraDepth = 1;
+  const open = builder.build(model);
+  assert.equal(vertex(closed.body, 92, 0).z, vertex(open.body, 92, 0).z, 'respeta el frenillo proximal');
+  for (const row of [96, 100, 104, 108, 111]) {
+    assert.ok(vertex(closed.body, row, 0).z - vertex(open.body, row, 0).z > 0.005, `hendidura continua: ${row}`);
+    assert.equal(vertex(closed.body, row, 24).z, vertex(open.body, row, 24).z, 'sin surco dorsal');
+    assert.equal(vertex(open.body, row, 0).x, vertex(open.body, row, 48).x, 'costura ventral soldada');
+  }
+  dispose(closed); dispose(open);
+});
+
+test('ruido dérmico es determinista, visible en tronco y atenuado en glande', () => {
   for (const custom of [null, 'data:image/png;base64,YWJj']) {
     const model = isolated(); model.skin.customVeinTexture = custom;
     model.skin.organicNoise = 0;
@@ -130,12 +181,16 @@ test('ruido dérmico es determinista, submilimétrico y se desvanece antes de la
     const organic = builder.build(model), repeated = builder.build(model);
     assert.notEqual(anatomyGeometryKey(model), key);
     assert.deepEqual(organic.body.attributes.position.array, repeated.body.attributes.position.array);
-    let maximum = 0;
-    for (let row = 0; row < 64; row++) for (let j = 0; j < stride; j++) maximum = Math.max(maximum,
+    let shaftMax = 0;
+    for (let row = 0; row < 64; row++) for (let j = 0; j < stride; j++) shaftMax = Math.max(shaftMax,
       vertex(plain.body, row, j).distanceTo(vertex(organic.body, row, j)));
-    assert.ok(maximum > 0.001 && maximum < model.dimensions.girth / (2 * Math.PI) * 0.012);
-    assert.deepEqual(plain.body.attributes.position.array.slice(64 * stride * 3),
-      organic.body.attributes.position.array.slice(64 * stride * 3));
+    let glansMax = 0;
+    const totalRows = plain.body.attributes.position.count / stride;
+    for (let row = 64; row < totalRows - 1; row++) for (let j = 0; j < stride; j++) glansMax = Math.max(glansMax,
+      vertex(plain.body, row, j).distanceTo(vertex(organic.body, row, j)));
+    const baseRadius = model.dimensions.girth / (2 * Math.PI);
+    assert.ok(shaftMax > 0.01 && shaftMax < baseRadius * 0.08);
+    assert.ok(glansMax < shaftMax * 0.4);
     dispose(plain); dispose(organic); dispose(repeated);
   }
 });
@@ -146,7 +201,7 @@ test('nuevas deformaciones preservan posiciones y normales soldadas en la costur
   const result = builder.build(model);
   for (const geometry of [result.body, result.foreskin]) {
     const p = geometry.attributes.position, n = geometry.attributes.normal;
-    const count = geometry === result.body ? 112 : 35;
+    const count = geometry === result.body ? 112 : geometry.attributes.position.count / stride;
     for (let row = 0; row < count; row++) for (const attribute of [p, n]) for (const get of ['getX', 'getY', 'getZ']) {
       assert.equal(attribute[get](row * stride), attribute[get](row * stride + 48));
     }
