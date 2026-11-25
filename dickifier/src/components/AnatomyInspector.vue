@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import AnatomySlider from './AnatomySlider.vue';
+import BodyProfilePanel from './BodyProfilePanel.vue';
 import VeinStudioModal from './VeinStudioModal.vue';
 import { CATEGORY_CONTROLS, CATEGORY_LABELS } from '../config/anatomy';
 import { getFocusZoneForControl, type AnatomyCategory, type AnatomyCurvature, type FocusZone } from '../types/dickifier';
@@ -102,6 +103,7 @@ function selectCategory(item: AnatomyCategory) {
         <p v-if="category === 'dimensions'" class="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
           {{ t('inspector.dimensionsNote') }}
         </p>
+        <BodyProfilePanel v-if="category === 'dimensions'" />
         <label v-if="category === 'curvature'" class="block space-y-2 text-xs text-slate-700 dark:text-slate-300">
           <span>{{ t('inspector.curvatureDirection') }}</span>
           <select :value="currentModel.curvature.direction" class="field w-full"
@@ -143,7 +145,7 @@ function selectCategory(item: AnatomyCategory) {
           @update:model-value="updateSlider(control.key, $event)"
           @interaction-start="onInteractionStart(control.key)"
           @interaction-end="onInteractionEnd" />
-        <p v-if="category === 'glans'" class="text-xs leading-relaxed text-slate-400 dark:text-slate-500">Longitud: fracción del largo total. Ancho: proporción del diámetro. Meato y reborde: escala relativa de 0 a 1.</p>
+        <p v-if="category === 'glans'" class="text-xs leading-relaxed text-slate-400 dark:text-slate-500">{{ t('inspector.glansNote') }}</p>
         <section v-if="category === 'skin'" class="space-y-5 rounded-xl border border-indigo-400/30 bg-indigo-500/5 p-4" aria-label="Vascularización y venas">
           <div>
             <h3 class="text-sm font-semibold text-indigo-700 dark:text-indigo-200">{{ t('inspector.veinStudio') }}</h3>

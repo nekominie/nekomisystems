@@ -29,6 +29,7 @@ export const useComparatorStore = defineStore('dickifier-comparator', {
     spacing: 12,
     reference: 'none' as ReferenceType,
     showRuler: true,
+    showBodyContext: false,
     is2D: false,
     wireframe: false,
     showCurvature: false,

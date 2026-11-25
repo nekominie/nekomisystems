@@ -5,6 +5,7 @@ import { useDickifierStore } from '../stores/useDickifierStore';
 import { useI18nStore } from '../stores/useI18nStore';
 import { COUNTRIES, getCountryFlagUrl } from '../utils/countries';
 import type { CreateModelResponse } from '../types/dickifier';
+import { normalizeBodyProfile } from '../utils/bodyProfile';
 import { X, CheckCircle2, KeyRound, BadgeCheck, User, Globe, ArrowRight, Copy, Check } from 'lucide-vue-next';
 
 const emit = defineEmits<{ published: [id: string]; viewCommunity: [] }>();
@@ -39,8 +40,8 @@ function resetModal() {
   modelTitle.value = store.currentModel.name || 'Mi Modelo';
   copiedCode.value = false;
   selectedCountry.value = '';
-  heightCm.value = '';
-  weightKg.value = '';
+  heightCm.value = store.currentModel.bodyProfile?.heightCm ?? '';
+  weightKg.value = store.currentModel.bodyProfile?.weightKg ?? '';
   error.value = '';
   publishedResult.value = null;
   busy.value = false;
@@ -84,6 +85,8 @@ async function publishModel() {
 
   store.currentModel.name = cleanTitle;
   const model = store.currentModel;
+  const bodyProfile = normalizeBodyProfile({ heightCm: heightCm.value, weightKg: weightKg.value });
+  store.updateBodyProfile(bodyProfile);
 
   const payload = {
     name: cleanTitle,
@@ -92,8 +95,8 @@ async function publishModel() {
     curvatureDirection: model.curvature.direction,
     curvatureDegrees: model.curvature.degrees,
     countryCode: selectedCountry.value ? selectedCountry.value.toUpperCase() : null,
-    heightCm: typeof heightCm.value === 'number' && heightCm.value > 0 ? Number(heightCm.value.toFixed(1)) : null,
-    weightKg: typeof weightKg.value === 'number' && weightKg.value > 0 ? Number(weightKg.value.toFixed(1)) : null,
+    heightCm: bodyProfile.heightCm,
+    weightKg: bodyProfile.weightKg,
     anatomyPayload: model,
   };
 

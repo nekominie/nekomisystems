@@ -4,8 +4,9 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { DickifierModel, FocusZone } from '../types/dickifier';
-import { AnatomyBuilder, anatomyGeometryKey } from './AnatomyBuilder';
+import { AnatomyBuilder, anatomyGeometryKey, GLANS_ASYMMETRY } from './AnatomyBuilder';
 import { DermalMaterials, updateTissueColors } from './Materials';
+import { HumanBodyReference, bodyPlacementMatrix, placeAnatomy } from './HumanBodyReference';
 
 export interface ZoneCameraConfig {
   target: Vector3;
@@ -27,8 +28,7 @@ export function calculateZoneCamera(
   const spine = builder.createSpine(model);
   const totalLength = model.dimensions.length;
   const headLength = model.glans.length;
-  const tilt = model.glans.tilt;
-  const headTilt = Math.sin(MathUtils.degToRad(tilt)) * totalLength * headLength * 0.5;
+  const headOffset = GLANS_ASYMMETRY * totalLength * headLength;
 
   switch (zone) {
     case 'glans': {
@@ -37,7 +37,7 @@ export function calculateZoneCamera(
       const tipTangent = spine.getTangentAt(1);
       const right = new Vector3(1, 0, 0).addScaledVector(tipTangent, -tipTangent.x).normalize();
       const front = right.clone().cross(tipTangent).normalize();
-      const tip = tipCenter.clone().addScaledVector(front, headTilt);
+      const tip = tipCenter.clone().addScaledVector(front, headOffset);
 
       // Ángulo diagonal superior cerrado (distancia ~4-6 cm: exactamente 4.8 cm)
       const viewDir = front.clone().multiplyScalar(3.0)
@@ -115,6 +115,9 @@ export class FocusSceneManager {
   private readonly builder = new AnatomyBuilder();
   private readonly materials = new DermalMaterials();
   private readonly modelGroup = new Group();
+  private humanBody: HumanBodyReference | null = null;
+  private bodyContext = false;
+  private presentationKey = '';
 
   private readonly keyLight = new DirectionalLight('#fff1e5', 3.0);
   private readonly rimLight = new DirectionalLight('#c7d9ff', 2.2);
@@ -204,10 +207,49 @@ export class FocusSceneManager {
     this.schedule();
   }
 
+  setBodyContext(enabled: boolean): void {
+    if (this.disposed || this.bodyContext === enabled) return;
+    this.bodyContext = enabled;
+    this.controls.maxDistance = enabled ? 1200 : 50;
+    this.camera.far = enabled ? 3000 : 150;
+    this.camera.updateProjectionMatrix();
+    this.updateBodyPresentation();
+    this.setFocusZone(this.currentZone, false);
+  }
+
+  private updateBodyPresentation(): void {
+    if (!this.currentModel) return;
+    const profile = this.currentModel.bodyProfile;
+    const key = JSON.stringify([this.bodyContext, profile]);
+    if (key === this.presentationKey) return;
+    this.presentationKey = key;
+    if (this.bodyContext) {
+      if (!this.humanBody) {
+        this.humanBody = new HumanBodyReference(profile);
+        this.scene.add(this.humanBody);
+      } else this.humanBody.updateProfile(profile);
+    } else {
+      this.humanBody?.dispose();
+      this.humanBody = null;
+    }
+    placeAnatomy(this.modelGroup, profile, this.bodyContext);
+    this.setFocusZone(this.currentZone, false);
+  }
+
+  private zoneCamera(zone: FocusZone): ZoneCameraConfig {
+    const config = calculateZoneCamera(this.currentModel!, this.bounds, zone, this.builder);
+    if (this.bodyContext) {
+      const matrix = bodyPlacementMatrix(this.currentModel?.bodyProfile);
+      config.target.applyMatrix4(matrix);
+      config.position.applyMatrix4(matrix);
+    }
+    return config;
+  }
+
   setFocusZone(zone: FocusZone, animated = true): void {
     this.currentZone = zone;
     if (this.currentModel) {
-      const { target, position } = calculateZoneCamera(this.currentModel, this.bounds, zone, this.builder);
+      const { target, position } = this.zoneCamera(zone);
       this.desiredTarget.copy(target);
       this.desiredCameraPos.copy(position);
 
@@ -265,6 +307,11 @@ export class FocusSceneManager {
         break;
     }
 
+    if (this.bodyContext) {
+      const matrix = bodyPlacementMatrix(this.currentModel?.bodyProfile);
+      target.applyMatrix4(matrix);
+      position.applyMatrix4(matrix);
+    }
     this.desiredTarget.copy(target);
     this.desiredCameraPos.copy(position);
 
@@ -326,11 +373,11 @@ export class FocusSceneManager {
       }
 
       this.bounds.copy(anatomy.bounds);
-      this.modelGroup.position.set(0, 0, 0);
+      placeAnatomy(this.modelGroup, model.bodyProfile, this.bodyContext);
       this.modelGroup.updateMatrixWorld(true);
 
       if (this.firstModel) {
-        const { target, position } = calculateZoneCamera(this.currentModel, this.bounds, this.currentZone, this.builder);
+        const { target, position } = this.zoneCamera(this.currentZone);
         this.desiredTarget.copy(target);
         this.desiredCameraPos.copy(position);
         this.camera.position.copy(position);
@@ -341,6 +388,7 @@ export class FocusSceneManager {
       this.dirty = true;
     }
 
+    this.updateBodyPresentation();
     if (skinKey !== this.skinKey) {
       this.skinKey = skinKey;
       if (this.body) updateTissueColors(this.body.geometry, model.skin);
@@ -482,6 +530,7 @@ export class FocusSceneManager {
     this.body?.geometry.dispose();
     this.foreskin?.geometry.dispose();
     this.materials.dispose();
+    this.humanBody?.dispose();
     this.keyLight.dispose();
     this.rimLight.dispose();
     this.scene.clear();

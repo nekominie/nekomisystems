@@ -1,6 +1,7 @@
 import { DEFAULT_ANATOMY } from '../config/anatomy';
 import type { CommunityModelDetail, DickifierModel } from '../types/dickifier';
 import { normalizeSection, parseModel } from './modelValidation';
+import { communityBodyProfile } from './bodyProfile';
 
 export function buildModelFromDetail(detail: CommunityModelDetail): DickifierModel {
   const payload = detail.anatomyPayload as Partial<DickifierModel> | undefined;
@@ -10,6 +11,7 @@ export function buildModelFromDetail(detail: CommunityModelDetail): DickifierMod
       direct.id = detail.id;
       direct.shortCode = detail.shortCode;
       direct.name = detail.name;
+      direct.bodyProfile = communityBodyProfile(detail, payload.bodyProfile);
       return direct;
     }
     return {
@@ -18,6 +20,7 @@ export function buildModelFromDetail(detail: CommunityModelDetail): DickifierMod
       name: detail.name,
       createdAt: detail.createdAt,
       updatedAt: detail.updatedAt,
+      bodyProfile: communityBodyProfile(detail, payload.bodyProfile),
       dimensions: normalizeSection(
         'dimensions',
         payload.dimensions ?? { length: detail.lengthCm, girth: detail.girthCm },
@@ -40,6 +43,7 @@ export function buildModelFromDetail(detail: CommunityModelDetail): DickifierMod
     name: detail.name,
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,
+    bodyProfile: communityBodyProfile(detail),
     dimensions: {
       ...DEFAULT_ANATOMY.dimensions,
       length: detail.lengthCm,

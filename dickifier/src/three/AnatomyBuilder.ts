@@ -8,6 +8,7 @@ const RING_VERTICES = RADIAL + 1;
 const SHAFT_RINGS = 64;
 const HEAD_RINGS = 48;
 const FORESKIN_RINGS = 64;
+export const GLANS_ASYMMETRY = -0.25;
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
 const gauss = (x: number, width: number) => Math.exp(-((x / width) ** 2));
 const UP = new Vector3(0, 1, 0);
@@ -31,7 +32,7 @@ export interface AnatomyGeometry {
 }
 
 export const anatomyGeometryKey = (model: DickifierModel): string => JSON.stringify([
-  model.dimensions, model.curvature, model.glans, model.foreskin,
+  model.dimensions, model.curvature, { ...model.glans, tilt: 0 }, model.foreskin,
   model.skin.organicNoise ?? DEFAULT_ANATOMY.skin.organicNoise,
   model.skin.customVeinTexture ? 'custom-normal' : [model.skin.veinIntensity, model.skin.veinBlur],
 ]);
@@ -79,7 +80,9 @@ export class AnatomyBuilder {
     const start = 1 - model.glans.length;
     const baseRadius = model.dimensions.girth / (2 * Math.PI);
     const { length: totalLength, taperBottom, taperBottomHeight, taperTop, taperTopHeight } = model.dimensions;
-    const { length: headLength, width: headWidth, coronaFlare, tilt, urethraDepth, urethraWidth, urethraSpread } = model.glans;
+    const { length: headLength, width: headWidth, coronaFlare, urethraDepth, urethraWidth, urethraSpread } = model.glans;
+    const headWidthX = model.glans.widthX ?? DEFAULT_ANATOMY.glans.widthX;
+    const headWidthY = model.glans.widthY ?? DEFAULT_ANATOMY.glans.widthY;
     const { veinIntensity, veinBlur } = model.skin;
     const coronaSlope = model.glans.coronaSlope ?? DEFAULT_ANATOMY.glans.coronaSlope;
     const frenulum = model.glans.frenulum ?? DEFAULT_ANATOMY.glans.frenulum;
@@ -87,7 +90,7 @@ export class AnatomyBuilder {
     const organicNoise = model.skin.organicNoise ?? DEFAULT_ANATOMY.skin.organicNoise;
     const customVeins = !!model.skin.customVeinTexture;
     const { isCircumcised } = model.foreskin;
-    const headTilt = Math.sin(MathUtils.degToRad(tilt)) * totalLength * headLength * 0.5;
+    const referenceBend = GLANS_ASYMMETRY * totalLength * headLength;
     const veinDenominator = 0.008 + veinBlur * 0.065;
     const dentWidth = baseRadius * (0.025 + urethraWidth * 0.13);
     const dentSpread = baseRadius * (0.16 + urethraSpread * 0.45);
@@ -96,11 +99,11 @@ export class AnatomyBuilder {
       const center = spine.getPointAt(Math.min(1, t));
       const tangent = spine.getTangentAt(Math.min(1, t));
       if (t > 1) center.addScaledVector(tangent, (t - 1) * totalLength);
+      // Asimetría local fija: conserva la figura de referencia sin rotar la pieza.
       const head = Math.max(0, (t - start) / (1 - start));
-      // Flexión apical gradual; no se rota una esfera rígida sobre un cuello.
-      const right = new Vector3(1, 0, 0).addScaledVector(tangent, -tangent.x).normalize();
+      const right = X_AXIS.clone().addScaledVector(tangent, -tangent.x).normalize();
       const front = right.clone().cross(tangent).normalize();
-      return center.addScaledVector(front, headTilt * head * head);
+      return center.addScaledVector(front, referenceBend * head * head);
     };
     const shaftRadius = (t: number): number => {
       const lower = 1 + taperBottom * 0.38 * (1 - smooth(0, taperBottomHeight, t));
@@ -120,13 +123,20 @@ export class AnatomyBuilder {
       }
 
       const s = (t - start) / (1 - start);
-      const crestAt = 0.28 + 0.055 * coronaSlope * angular.sin;
+      // El hombro conserva grosor axial también en el lado dorsal con caída máxima.
+      const crestAt = 0.34 + 0.04 * coronaSlope * angular.sin;
       // La corona se interrumpe ventralmente: el frenillo une el cuello con la mucosa entre sus dos hombros.
       const ventralNotch = angular.ventral * (0.42 + 0.28 * frenulum) * (1 - smooth(0.3, 0.7, s));
       const localCrest = MathUtils.lerp(crestRadius, neckRadius * 1.01, ventralNotch);
 
       if (s < crestAt) {
-        return MathUtils.lerp(neckRadius, localCrest, smooth(0, crestAt, s));
+        const u = s / crestAt;
+        const rounded = u * u * u * (10 + u * (-15 + 6 * u));
+        // Igualar pendiente Y curvatura con el casquete elíptico distal.
+        // Una simple smoothstep concentra la curvatura en un labio estrecho.
+        const crestCurvature = -localCrest / ((1 - crestAt) ** 2);
+        const shoulder = 0.5 * crestCurvature * crestAt * crestAt * u ** 3 * (1 - u) ** 2;
+        return MathUtils.lerp(neckRadius, localCrest, rounded) + shoulder;
       }
       const q = Math.min(1, (s - crestAt) / (1 - crestAt));
       return localCrest * Math.sqrt(Math.max(0, 1 - q * q));
@@ -150,6 +160,7 @@ export class AnatomyBuilder {
       const tissue: number[] = [];
       const indices: number[] = [];
       const center = new Vector3(), tangent = new Vector3(), right = new Vector3(), front = new Vector3();
+      const position = new Vector3();
       for (let row = 0; row < rings.length; row++) {
         const ring = rings[row]!;
         center.copy(point(ring.t));
@@ -159,13 +170,19 @@ export class AnatomyBuilder {
         front.crossVectors(right, tangent).normalize();
         const s = Math.max(0, (ring.t - start) / (1 - start));
         const shaftMask = 1 - smooth(start - 0.06, start, ring.t);
+        const widthMask = smooth(start - 0.06, start, ring.t);
+        const widthX = MathUtils.lerp(1, headWidthX, widthMask);
+        const widthY = MathUtils.lerp(1, headWidthY, widthMask);
         const veinAmplitude = customVeins ? 0 : baseRadius * veinIntensity * 0.014 * shaftMask;
         const veinPhase = ring.t * 13 + Math.sin(ring.t * 9);
         const dentAmplitude = cover ? 0 : baseRadius * 0.16 * urethraDepth * smooth(0.85, 1, s);
         const scar = !cover && isCircumcised ? gauss(ring.t - (start - 0.025), 0.009) * 0.6 : 0;
         const signedHead = (ring.t - start) / headLength;
-        const coronalEnvelope = smooth(start - 0.09, start, ring.t)
-          * gauss(signedHead - 0.26, 0.4) * (1 - smooth(0.65, 0.95, signedHead));
+        // Trasladar juntos cuello y cresta, no comprimir sus anillos contra
+        // una gaussiana. La anchura proximal limita la derivada a < 1 incluso
+        // con coronaSlope=1; el recorrido axial no se invierte ni forma un filo.
+        const coronalEnvelope = smooth(-1.5, -0.2, signedHead)
+          * (1 - smooth(0.4, 1, signedHead));
         // El extremo del frenillo y el inicio del meato comparten la misma transición.
         const meatalTransition = smooth(meatusStart - 0.06, meatusStart + 0.06, s);
         const frenulumMask = smooth(start - 0.1, start - 0.02, ring.t) * (1 - meatalTransition);
@@ -177,14 +194,15 @@ export class AnatomyBuilder {
           const vein = veinAmplitude ? Math.exp(-(veinWave ** 2) / veinDenominator) : 0;
           // +Z sigue siendo ventral para conservar la orientación de UV y del diseñador vascular.
           const urethralTube = baseRadius * (0.08 + 0.12 * urethraRidge) * angular.ventral * shaftMask;
-          const connectiveBridge = baseRadius * 0.18 * frenulum * angular.frenulum * frenulumMask
+          const frenularGroove = baseRadius * 0.18 * frenulum * angular.frenulum * frenulumMask
             * (0.42 + 0.58 * gauss(signedHead - 0.22, 0.38));
           const noise =
             Math.sin(3 * angular.theta + ring.t * 17.5) * Math.cos(2 * angular.theta - ring.t * 11.3) * 0.52 +
             Math.sin(5 * angular.theta - ring.t * 29.0 + 1.2) * Math.cos(4 * angular.theta + ring.t * 19.0) * 0.28 +
             Math.cos(7 * angular.theta + ring.t * 41.0) * 0.20;
           const organic = baseRadius * 0.065 * organicNoise * noise * (0.25 + 0.75 * shaftMask);
-          const surfaceRadius = ringRadius + veinAmplitude * vein + urethralTube + connectiveBridge + organic;
+          // El control del frenillo profundiza el surco ventral sin elevar una cresta.
+          const surfaceRadius = ringRadius + veinAmplitude * vein + urethralTube - frenularGroove + organic;
           const surfaceX = angular.cos * surfaceRadius * 1.04;
           const ventralMeatus = cover ? 0 : meatalTransition * smooth(0, 0.6, angular.sin);
           // Hendidura ventral con labios laterales: nace al terminar el frenillo y alcanza el ápice.
@@ -193,10 +211,14 @@ export class AnatomyBuilder {
             * (gauss(surfaceX - dentWidth * 1.7, dentWidth * 0.65)
               + gauss(surfaceX + dentWidth * 1.7, dentWidth * 0.65));
           const r = surfaceRadius - cleft + lips;
-          const x = angular.cos * r * 1.04;
-          const z = angular.sin * r / 1.04;
+          let x = angular.cos * r * 1.04;
+          let z = angular.sin * r / 1.04;
           const dent = dentAmplitude ? dentAmplitude * gauss(x, dentWidth) * gauss(z, dentSpread) : 0;
-          // Misma posición axial para que la corona no atraviese la piel al inclinarse.
+          // Sección local X/Y: Three usa Z para la cara ventral y Y para la longitud.
+          // Escalar después del meato conserva sus detalles y no cambia la longitud.
+          x *= widthX;
+          z *= widthY;
+          // El mismo desplazamiento para piel y mucosa evita intersecciones.
           const coronalDrop = totalLength * headLength * coronalEnvelope
             * (-(0.12 + 0.55 * coronaSlope) * (0.15 + 0.85 * angular.dorsal)
               + 0.18 * frenulum * angular.ventral);
@@ -206,9 +228,10 @@ export class AnatomyBuilder {
           if (center.y > 0 && verticalOffset < -center.y * 0.75) {
             verticalOffset = -center.y * (0.75 + 0.25 * Math.tanh((-verticalOffset / center.y - 0.75) / 0.25));
           }
-          positions.push(center.x + right.x * x + front.x * z + tangent.x * axial,
+          position.set(center.x + right.x * x + front.x * z + tangent.x * axial,
             ring.t === 0 ? 0 : center.y + verticalOffset,
             center.z + right.z * x + front.z * z + tangent.z * axial);
+          positions.push(position.x, position.y, position.z);
           // U=0/1 ventral, U=.5 dorsal. V recorre únicamente base→cuello del tronco.
           uv.push(j / RADIAL, Math.min(1, ring.t / start));
           tissue.push(cover ? ring.mucosa : Math.max(ring.mucosa, frenulum * 0.65 * angular.frenulum * frenulumMask), scar);

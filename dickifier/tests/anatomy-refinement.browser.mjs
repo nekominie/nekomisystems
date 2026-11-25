@@ -24,6 +24,7 @@ export async function verifyAnatomyRefinement({ evaluate, send, sleep, until }) 
     }
     testViewport.store.updateCurvature({ erectionAngle: 90 }); await nextFrames();
     clickLabel('Glande'); await nextFrames();
+    if (document.querySelector('#glans-tilt')) throw new Error('La inclinación independiente sigue visible');
     for (const key of ['coronaSlope', 'frenulum', 'urethraRidge']) {
       const slider = document.querySelector('#glans-' + key);
       if (!slider || slider.min !== '0' || slider.max !== '1') throw new Error('Falta control ' + key);
@@ -32,13 +33,13 @@ export async function verifyAnatomyRefinement({ evaluate, send, sleep, until }) 
       slider.value = '1'; slider.dispatchEvent(new Event('input', { bubbles: true })); await nextFrames();
       if (testManager.body.geometry === previous) throw new Error('Control no regenera ' + key);
     }
-    testViewport.store.updateGlans({ coronaSlope: 0.65, frenulum: 0.75, urethraRidge: 0.65 });
+    testViewport.store.updateGlans({ coronaSlope: 1, frenulum: 0.75, urethraRidge: 0.65 });
     testViewport.store.updateForeskin({ isCircumcised: true });
     await nextFrames();
     document.querySelector('canvas').scrollIntoView({ block: 'center' });
     clickLabel('Frente'); await nextFrames();
   })()`);
-  console.log('PASS: raíz mundial Y=0 en 45–135° y tres controles anatómicos reactivos');
+  console.log('PASS: raíz mundial Y=0 en 45–135°, extensión coronal máxima y sin control de inclinación');
   for (const [view, file] of [['Frente', 'front'], ['Dorsal', 'dorsal'], ['Lado', 'side']]) {
     await evaluate(`clickLabel(${JSON.stringify(view)})`);
     await sleep(150);

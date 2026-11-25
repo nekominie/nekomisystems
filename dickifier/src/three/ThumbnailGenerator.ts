@@ -23,6 +23,7 @@ import type {
 import { AnatomyBuilder } from './AnatomyBuilder';
 import { DermalMaterials, updateTissueColors } from './Materials';
 import { DEFAULT_ANATOMY } from '../config/anatomy';
+import { communityBodyProfile } from '../utils/bodyProfile';
 import { normalizeSection, parseModel } from '../utils/modelValidation';
 
 export class ThumbnailGenerator {
@@ -269,14 +270,17 @@ export class ThumbnailGenerator {
 
     // Glande
     const rawGlans = (raw?.glans && typeof raw.glans === 'object') ? (raw.glans as Record<string, unknown>) : {};
+    const normalizedGlans = normalizeSection('glans', rawGlans, DEFAULT_ANATOMY.glans);
     const glans: AnatomyGlans = {
       length: typeof rawGlans.length === 'number' && Number.isFinite(rawGlans.length) ? rawGlans.length : DEFAULT_ANATOMY.glans.length,
       width: typeof rawGlans.width === 'number' && Number.isFinite(rawGlans.width) ? rawGlans.width : DEFAULT_ANATOMY.glans.width,
+      widthX: normalizedGlans.widthX,
+      widthY: normalizedGlans.widthY,
       coronaFlare: typeof rawGlans.coronaFlare === 'number' && Number.isFinite(rawGlans.coronaFlare) ? rawGlans.coronaFlare : DEFAULT_ANATOMY.glans.coronaFlare,
       coronaSlope: typeof rawGlans.coronaSlope === 'number' && Number.isFinite(rawGlans.coronaSlope) ? rawGlans.coronaSlope : DEFAULT_ANATOMY.glans.coronaSlope,
       frenulum: typeof rawGlans.frenulum === 'number' && Number.isFinite(rawGlans.frenulum) ? rawGlans.frenulum : DEFAULT_ANATOMY.glans.frenulum,
       urethraRidge: typeof rawGlans.urethraRidge === 'number' && Number.isFinite(rawGlans.urethraRidge) ? rawGlans.urethraRidge : DEFAULT_ANATOMY.glans.urethraRidge,
-      tilt: typeof rawGlans.tilt === 'number' && Number.isFinite(rawGlans.tilt) ? rawGlans.tilt : DEFAULT_ANATOMY.glans.tilt,
+      tilt: 0,
       urethraSpread: typeof rawGlans.urethraSpread === 'number' && Number.isFinite(rawGlans.urethraSpread) ? rawGlans.urethraSpread : DEFAULT_ANATOMY.glans.urethraSpread,
       urethraWidth: typeof rawGlans.urethraWidth === 'number' && Number.isFinite(rawGlans.urethraWidth) ? rawGlans.urethraWidth : DEFAULT_ANATOMY.glans.urethraWidth,
       urethraDepth: typeof rawGlans.urethraDepth === 'number' && Number.isFinite(rawGlans.urethraDepth) ? rawGlans.urethraDepth : DEFAULT_ANATOMY.glans.urethraDepth,
@@ -314,6 +318,7 @@ export class ThumbnailGenerator {
       name: summary.name,
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
+      bodyProfile: communityBodyProfile(summary, raw?.bodyProfile),
       dimensions,
       curvature,
       glans,

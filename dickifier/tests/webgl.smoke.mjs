@@ -11,6 +11,7 @@ import { verifyHealthStats } from './health-stats.browser.mjs';
 import { verifyComparator } from './comparator.browser.mjs';
 import { verifyVeins } from './veins.browser.mjs';
 import { verifyAnatomyRefinement } from './anatomy-refinement.browser.mjs';
+import { verifyBodyContext } from './body-context.browser.mjs';
 
 const browser = process.env.PHALLOLAB_BROWSER || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -98,6 +99,9 @@ try {
     };`);
   await until('testManager?.body && testManager.renderer.info.render.triangles > 1000', 'La escena no dibujó la anatomía');
   console.log('PASS: WebGL dibuja la malla y los materiales físicos');
+  if (process.argv.includes('--body-context-only')) {
+    await verifyBodyContext({ evaluate, send, sleep, until });
+  } else {
   const controls = await evaluate(`(async () => {
     clickLabel('3D → 2D'); await nextFrames();
     if (!testManager.camera.isOrthographicCamera) throw new Error('Proyección 2D');
@@ -179,6 +183,7 @@ try {
     await evaluate('contextExtension.restoreContext()');
     await until('!testManager.contextLost && !testViewport.error', 'No se recuperó el contexto WebGL');
     console.log('PASS: pérdida y restauración del contexto WebGL');
+  }
   }
   await evaluate(`document.querySelector('#app').__vue_app__.unmount()`);
   assert.equal(await evaluate('testManager.disposed && testManager.frame === 0 && testManager.scene.children.length === 0'), true);

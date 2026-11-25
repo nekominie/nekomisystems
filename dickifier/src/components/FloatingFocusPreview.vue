@@ -19,6 +19,7 @@ const { t } = i18nStore;
 
 const {
   currentModel,
+  showBodyContext,
   activeFocusZone,
   isInteractingSlider,
   isViewportInView,
@@ -194,6 +195,7 @@ watch(
 );
 
 watch(() => themeStore.theme, (theme) => manager?.setTheme(theme));
+watch(showBodyContext, (enabled) => manager?.setBodyContext(enabled));
 
 onMounted(() => {
   checkMobile();
@@ -203,6 +205,7 @@ onMounted(() => {
   if (canvasRef.value) {
     try {
       manager = new FocusSceneManager(canvasRef.value);
+      manager.setBodyContext(showBodyContext.value);
       manager.setTheme(themeStore.theme);
       manager.updateModel(currentModel.value);
       manager.setFocusZone(activeFocusZone.value, false);

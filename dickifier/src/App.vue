@@ -365,7 +365,7 @@ onUnmounted(() => {
               :disabled="isSyncingCommunity || isCloudSyncing"
               @click="handleSyncCommunity"
             >
-              <CloudSync class="size-3.5 text-indigo-200" :class="{ 'animate-spin': isSyncingCommunity || isCloudSyncing }" />
+              <CloudSync class="size-3.5 text-white" :class="{ 'animate-spin': isSyncingCommunity || isCloudSyncing }" />
               <span>{{ (isSyncingCommunity || isCloudSyncing) ? t('publish.updatingInCommunity') : t('publish.updateInCommunity') }}</span>
             </button>
 

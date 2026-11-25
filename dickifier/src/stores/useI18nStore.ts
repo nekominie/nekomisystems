@@ -13,14 +13,7 @@ const messages: Record<Locale, typeof es> = {
 };
 
 export const useI18nStore = defineStore('dickifierI18n', () => {
-  const locale = ref<Locale>('es');
-
-  function getSystemLanguage(): Locale {
-    if (typeof navigator !== 'undefined' && navigator.language) {
-      return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'es';
-    }
-    return 'es';
-  }
+  const locale = ref<Locale>('en');
 
   function applyLanguage(lang: Locale) {
     if (typeof document !== 'undefined') {
@@ -41,7 +34,7 @@ export const useI18nStore = defineStore('dickifierI18n', () => {
       // ignore
     }
 
-    const initial = saved ?? getSystemLanguage();
+    const initial = saved ?? 'en';
     locale.value = initial;
     applyLanguage(initial);
   }

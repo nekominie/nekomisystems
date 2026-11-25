@@ -8,6 +8,7 @@ import { DermalMaterials } from './Materials';
 import { SceneManager } from './SceneManager';
 import { ReferenceObjectsBuilder } from './ReferenceObjectsBuilder';
 import type { ReferenceType } from './ReferenceObjectsBuilder';
+import { HumanBodyReference, placeAnatomy } from './HumanBodyReference';
 
 export interface ComparisonSettings {
   layout: ComparisonLayout;
@@ -15,6 +16,7 @@ export interface ComparisonSettings {
   ghostIds: string[];
   wireframe: boolean;
   showCurvature: boolean;
+  showBodyContext?: boolean;
 }
 interface RenderedEntry {
   key: string;
@@ -29,6 +31,8 @@ interface RenderedEntry {
   label: Sprite | null;
   bounds: Box3;
   target: Vector3;
+  humanBody: HumanBodyReference | null;
+  anatomyBounds: Box3;
 }
 
 export class ComparatorSceneManager extends SceneManager {
@@ -51,6 +55,8 @@ export class ComparatorSceneManager extends SceneManager {
     super(comparisonCanvas, reportContext, { maxDistance: 1500, far: 4000 });
     this.scene.environment = null;
   }
+
+  protected override maxCameraDistance(): number { return this.bodyContext ? 10000 : 1500; }
 
   setModels(entries: ComparisonEntry[], settings: ComparisonSettings): void {
     if (this.disposed) return;
@@ -87,6 +93,12 @@ export class ComparatorSceneManager extends SceneManager {
     const cover = geometry.foreskin ? new Mesh(geometry.foreskin, materials.foreskin) : null;
     for (const mesh of [body, cover]) if (mesh) { mesh.castShadow = mesh.receiveShadow = true; content.add(mesh); }
     root.add(content);
+    const humanBody = settings.showBodyContext ? new HumanBodyReference(entry.model.bodyProfile) : null;
+    if (humanBody) root.add(humanBody);
+    placeAnatomy(content, entry.model.bodyProfile, !!settings.showBodyContext);
+    const anatomyBounds = geometry.bounds.clone().applyMatrix4(content.matrix);
+    const bounds = anatomyBounds.clone();
+    if (humanBody) bounds.union(humanBody.getBounds());
     const ghost = new MeshBasicMaterial({ color: '#06b6d4', transparent: true, opacity: 0.5, depthWrite: false });
     const ghostCover = ghost.clone();
     ghostCover.side = DoubleSide;
@@ -94,7 +106,8 @@ export class ComparatorSceneManager extends SceneManager {
     const label = this.createLabel(entry);
     if (label) root.add(label);
     this.scene.add(root);
-    return { key: entry.key, signature, root, content, body, cover, materials, ghost, ghostCover, label, bounds: geometry.bounds, target: new Vector3() };
+    return { key: entry.key, signature, root, content, body, cover, materials, ghost, ghostCover, label,
+      bounds, anatomyBounds, humanBody, target: new Vector3() };
   }
 
   private createLabel(entry: ComparisonEntry): Sprite | null {
@@ -151,6 +164,7 @@ export class ComparatorSceneManager extends SceneManager {
     record.materials.dispose();
     record.ghost.dispose();
     record.ghostCover.dispose();
+    record.humanBody?.dispose();
     record.label?.material.map?.dispose();
     record.label?.material.dispose();
     record.root.removeFromParent();
@@ -167,7 +181,7 @@ export class ComparatorSceneManager extends SceneManager {
       this.records.delete(key);
     }
     for (const entry of entries) {
-      const signature = JSON.stringify([entry.model, settings.showCurvature]);
+      const signature = JSON.stringify([entry.model, settings.showCurvature, !!settings.showBodyContext]);
       const previous = this.records.get(entry.key);
       if (previous?.signature === signature) continue;
       const position = previous?.root.position.clone();
@@ -178,6 +192,10 @@ export class ComparatorSceneManager extends SceneManager {
     }
     this.lastEntries = entries;
     this.settings = settings;
+    this.bodyContext = !!settings.showBodyContext;
+    this.perspective.far = this.orthographic.far = this.bodyContext ? 15000 : 4000;
+    this.perspective.updateProjectionMatrix();
+    this.orthographic.updateProjectionMatrix();
     this.needsLayout = true;
   }
 
@@ -185,14 +203,26 @@ export class ComparatorSceneManager extends SceneManager {
     const { layout, ghostIds, spacing, wireframe } = this.settings;
     const active = this.lastEntries.filter((entry) => entry.visible && (layout === 'line' || ghostIds.includes(entry.key)));
     const finalBounds = new Box3();
+    const bodyOffsets: number[] = [];
+    if (this.bodyContext && layout === 'line') {
+      let cursor = 0;
+      for (const entry of active) {
+        const box = this.records.get(entry.key)!.bounds;
+        const width = box.max.x - box.min.x;
+        bodyOffsets.push(cursor + width / 2);
+        cursor += width + spacing;
+      }
+      const center = (cursor - spacing) / 2;
+      bodyOffsets.forEach((offset, index) => { bodyOffsets[index] = offset - center; });
+    }
     for (const record of this.records.values()) record.root.visible = false;
     active.forEach((entry, index) => {
       const record = this.records.get(entry.key)!;
       const slot = ghostIds.indexOf(entry.key);
       const ghost = layout === 'ghost';
       record.root.visible = true;
-      record.target.set(ghost ? 0 : (index - (active.length - 1) / 2) * spacing, 0, 0);
-      record.content.position.y = 0;
+      record.target.set(ghost ? 0 : bodyOffsets[index] ?? (index - (active.length - 1) / 2) * spacing, 0, 0);
+      if (record.humanBody) record.humanBody.setColor(ghost ? (slot === 1 ? '#ec4899' : '#06b6d4') : '#818cf8', ghost ? 0.12 : 0.24);
       const color = slot === 1 ? '#ec4899' : '#06b6d4';
       record.ghost.color.set(color); record.ghostCover.color.set(color);
       record.ghost.wireframe = record.ghostCover.wireframe = wireframe;
@@ -208,9 +238,9 @@ export class ComparatorSceneManager extends SceneManager {
       if (ghost || this.reducedMotion) record.root.position.copy(record.target);
       if (record.label) {
         record.label.visible = !ghost;
-        record.label.position.set((record.bounds.min.x + record.bounds.max.x) / 2, record.bounds.max.y + record.content.position.y + 1.4, 0);
+        record.label.position.set((record.bounds.min.x + record.bounds.max.x) / 2, record.bounds.max.y + 1.4, 0);
       }
-      const modelBox = record.bounds.clone().translate(record.content.position).translate(record.target);
+      const modelBox = record.bounds.clone().translate(record.target);
       if (!ghost) {
         modelBox.min.x = Math.min(modelBox.min.x, record.target.x - 3.5);
         modelBox.max.x = Math.max(modelBox.max.x, record.target.x + 3.5);
@@ -262,7 +292,8 @@ export class ComparatorSceneManager extends SceneManager {
       const height = visibleHeight * 42 / Math.max(1, this.viewportSize.y);
       const aspect = 512 / 136;
       const idealWidth = height * aspect;
-      const maxLabelWidth = this.settings.layout === 'line' ? this.settings.spacing * 0.88 : idealWidth;
+      const availableWidth = this.bodyContext ? record.bounds.max.x - record.bounds.min.x + this.settings.spacing : this.settings.spacing;
+      const maxLabelWidth = this.settings.layout === 'line' ? availableWidth * 0.88 : idealWidth;
       const finalWidth = Math.min(idealWidth, maxLabelWidth);
       const finalHeight = finalWidth / aspect;
       if (Math.abs(record.label.scale.y - finalHeight) > 1e-5 || Math.abs(record.label.scale.x - finalWidth) > 1e-5) {
@@ -279,7 +310,7 @@ export class ComparatorSceneManager extends SceneManager {
     if (this.needsLayout) this.applyLayout();
     const record = this.records.get(key);
     if (!record?.root.visible) return;
-    const bounds = record.bounds.clone().translate(record.content.position).translate(record.target);
+    const bounds = (this.bodyContext ? record.anatomyBounds : record.bounds).clone().translate(record.target);
     record.root.position.copy(record.target);
     this.frameBounds(bounds, new Vector3(0.2, 0.12, 1).normalize(), false);
   }
@@ -320,7 +351,7 @@ export class ComparatorSceneManager extends SceneManager {
           nextLabel.visible = this.settings.layout !== 'ghost';
           nextLabel.position.set(
             (record.bounds.min.x + record.bounds.max.x) / 2,
-            record.bounds.max.y + record.content.position.y + 1.4,
+            record.bounds.max.y + 1.4,
             0
           );
           record.root.add(nextLabel);

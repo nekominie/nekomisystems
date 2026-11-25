@@ -140,7 +140,7 @@ test('reconstructModel: reconstruye fielmente prepucio, glande, curvatura y piel
   assert.notEqual(reconstructed.glans.coronaFlare, DEFAULT_ANATOMY.glans.coronaFlare);
   assert.equal(reconstructed.glans.coronaSlope, 0.55);
   assert.equal(reconstructed.glans.frenulum, 0.7);
-  assert.equal(reconstructed.glans.tilt, 12);
+  assert.equal(reconstructed.glans.tilt, 0, 'se acepta el campo antiguo pero no su orientación');
 
   // Piel
   assert.equal(reconstructed.skin.toneHex, '#e0ac69');

@@ -7,11 +7,13 @@ import { useThemeStore } from '../stores/useThemeStore';
 import { useI18nStore } from '../stores/useI18nStore';
 import { ComparatorSceneManager } from '../three/ComparatorSceneManager';
 import { REFERENCE_OBJECTS } from '../three/ReferenceObjectsBuilder';
+import BodyContextInfo from './BodyContextInfo.vue';
+import { BODY_REFERENCE, resolveBodyProfile } from '../utils/bodyProfile';
 import type { DickifierModel } from '../types/dickifier';
 import { buildModelFromDetail } from '../utils/communityModel';
 import { cylindricalVolume, nominalWidth } from '../utils/modelMetrics';
 import { NORMAL_REFERENCES, percentileOf } from '../utils/statistics';
-import { ExternalLink, Download, Activity } from 'lucide-vue-next';
+import { ExternalLink, Download, Activity, Eye, EyeOff } from 'lucide-vue-next';
 
 const studio = useDickifierStore();
 const comparator = useComparatorStore();
@@ -21,12 +23,13 @@ const { t } = i18nStore;
 
 watch(() => studio.modelsLoaded, (loaded) => { if (loaded) comparator.initialize(studio.savedModels); }, { immediate: true });
 const { currentModel, savedModels } = storeToRefs(studio);
-const { entries, sortedEntries, layout, sort, spacing, reference, showRuler, is2D, wireframe, ghostIds, showCurvature } = storeToRefs(comparator);
+const { entries, sortedEntries, layout, sort, spacing, reference, showRuler, showBodyContext, is2D, wireframe, ghostIds, showCurvature } = storeToRefs(comparator);
 const container = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const ready = ref(false);
 const error = ref('');
 const notice = ref('');
+const showToolbar = ref(true);
 let manager: ComparatorSceneManager | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let intersectionObserver: IntersectionObserver | null = null;
@@ -56,6 +59,10 @@ const canAdd = computed(() => studio.modelsLoaded && entries.value.length < MAX_
 const isRendered = (key: string) => entries.value.find((entry) => entry.key === key)?.visible
   && (layout.value === 'line' || ghostIds.value.includes(key));
 const renderedCount = computed(() => entries.value.filter((entry) => isRendered(entry.key)).length);
+const usesBodyReference = computed(() => entries.value.some(entry => {
+  const profile = resolveBodyProfile(entry.model.bodyProfile);
+  return profile.referenceHeight || profile.referenceWeight;
+}));
 const ghostPair = computed(() => ghostIds.value.map((key) => entries.value.find((entry) => entry.key === key)).filter((entry) => !!entry));
 const metrics = computed<{ label: string; value: (model: DickifierModel) => string }[]>(() => [
   { label: `${t('badge.length')} (cm)`, value: (model) => format(model.dimensions.length) },
@@ -71,16 +78,17 @@ function syncScene() {
   manager?.setModels(sortedEntries.value, {
     layout: layout.value, spacing: spacing.value, ghostIds: ghostIds.value, wireframe: wireframe.value,
     showCurvature: showCurvature.value,
+    showBodyContext: showBodyContext.value,
   });
 }
-watch([sortedEntries, layout, spacing, ghostIds, wireframe, showCurvature], syncScene, { deep: true });
+watch([sortedEntries, layout, spacing, ghostIds, wireframe, showCurvature, showBodyContext], syncScene, { deep: true });
 watch(reference, (value) => manager?.setReferenceObject(value));
 watch(showRuler, (value) => manager?.toggleRuler(value));
 watch(is2D, (value) => manager?.set2DMode(value));
 watch(() => themeStore.theme, (theme) => manager?.setTheme(theme));
 
 const resetCamera = () => manager?.resetCamera();
-const setView = (view: 'front' | 'side') => manager?.setView(view);
+const setView = (view: 'front' | 'back' | 'side') => manager?.setView(view);
 const focusModel = (key: string) => manager?.focusModel(key);
 
 const importCode = ref('');
@@ -230,16 +238,31 @@ onUnmounted(() => {
           </select>
         </label>
         <label class="space-y-3 text-xs text-slate-700 dark:text-slate-300" :class="{ 'opacity-40': layout === 'ghost' }">
-          <span class="flex justify-between gap-2">{{ t('comparator.spacingLabel') }} <output for="comparison-spacing" class="font-mono text-indigo-700 dark:text-indigo-200">{{ spacing }} cm</output></span>
+          <span class="flex justify-between gap-2">{{ showBodyContext ? t('bodyContext.spacing') : t('comparator.spacingLabel') }} <output for="comparison-spacing" class="font-mono text-indigo-700 dark:text-indigo-200">{{ spacing }} cm</output></span>
           <input id="comparison-spacing" v-model.number="spacing" type="range" min="8" max="30" step="1" :disabled="layout === 'ghost'" class="mt-4 block w-full accent-indigo-500" />
         </label>
       </div>
       <div class="flex flex-wrap items-center gap-3">
+        <button class="secondary-button" :aria-pressed="showBodyContext" data-testid="comparator-body-toggle"
+          @click="showBodyContext = !showBodyContext">{{ t('bodyContext.toggle') }}</button>
         <button class="secondary-button" :aria-pressed="showRuler" @click="showRuler = !showRuler">{{ t('comparator.globalRuler') }}</button>
         <label v-if="layout === 'ghost'" class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
           <input v-model="wireframe" type="checkbox" class="accent-indigo-500" data-testid="ghost-wireframe" />{{ t('comparator.ghostWireframe') }}
         </label>
         <p class="text-[10px] leading-6 text-slate-500 dark:text-slate-400">{{ t('comparator.scaleNote') }}</p>
+      </div>
+      <div v-if="showBodyContext" class="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
+        <div v-for="entry in sortedEntries" :key="entry.key" class="flex flex-wrap gap-x-3">
+          <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">#{{ entry.order }} {{ entry.model.name }}</span>
+          <BodyContextInfo compact :profile="entry.model.bodyProfile" />
+        </div>
+        <p class="text-[11px] leading-5 text-slate-500">{{ t('bodyContext.disclaimer') }}</p>
+        <p v-if="usesBodyReference" class="text-[11px] leading-5 text-slate-500">
+          {{ t('bodyContext.referenceNote') }}
+          <a :href="BODY_REFERENCE.heightSource" target="_blank" rel="noopener noreferrer" class="underline">NCD-RisC / OWID</a>
+          · <a :href="BODY_REFERENCE.bmiSource" target="_blank" rel="noopener noreferrer" class="underline">NCD-RisC 2016</a>
+        </p>
+        <p v-if="layout === 'ghost'" class="text-[11px] text-slate-500">{{ t('bodyContext.ghostNote') }}</p>
       </div>
       <div v-if="layout === 'ghost'" class="grid gap-4 border-t border-slate-200 dark:border-slate-800 pt-4 sm:grid-cols-2">
         <label v-for="slot in [0, 1]" :key="slot" class="space-y-2 text-xs" :class="slot === 0 ? 'text-cyan-700 dark:text-cyan-300' : 'text-pink-700 dark:text-pink-300'">
@@ -268,9 +291,10 @@ onUnmounted(() => {
         <div v-if="layout === 'ghost'" class="pointer-events-none absolute inset-x-4 top-4 flex flex-wrap justify-center gap-2">
           <span v-for="(entry, index) in ghostPair" :key="entry.key" class="rounded-lg border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-950/85 px-3 py-2 text-[10px]" :class="index === 0 ? 'text-cyan-700 dark:text-cyan-300' : 'text-pink-700 dark:text-pink-300'">#{{ entry.order }} {{ entry.model.name }} · {{ format(entry.model.dimensions.length) }} / {{ format(entry.model.dimensions.girth) }} cm</span>
         </div>
-        <div class="absolute inset-x-3 bottom-4 z-20 flex flex-wrap justify-center gap-2 rounded-xl border border-slate-300/80 dark:border-slate-700/50 bg-white/90 dark:bg-slate-950/85 p-2 backdrop-blur-md shadow-md" role="toolbar" aria-label="Cámara del comparador">
+        <div v-if="showToolbar" class="absolute inset-x-3 bottom-4 z-20 flex flex-wrap justify-center gap-2 rounded-xl border border-slate-300/80 dark:border-slate-700/50 bg-white/90 dark:bg-slate-950/85 p-2 backdrop-blur-md shadow-md" role="toolbar" aria-label="Cámara del comparador">
           <button class="secondary-button" :disabled="!ready || !!error" @click="resetCamera">{{ t('comparator.centerView') }}</button>
           <button class="secondary-button" :disabled="!ready || !!error" @click="setView('front')">{{ t('comparator.frontView') }}</button>
+          <button class="secondary-button" :disabled="!ready || !!error" @click="setView('back')">{{ t('comparator.dorsalView') }}</button>
           <button class="secondary-button" :disabled="!ready || !!error" @click="setView('side')">{{ t('comparator.sideView') }}</button>
           <button class="secondary-button" :disabled="!ready || !!error" :aria-pressed="is2D" @click="is2D = !is2D">{{ is2D ? t('comparator.toggle2D3D') : t('comparator.toggle3D2D') }}</button>
           <button
@@ -283,7 +307,27 @@ onUnmounted(() => {
             <Activity class="size-3.5" />
             <span>{{ showCurvature ? t('comparator.curvaturesOn') : t('comparator.curvaturesOff') }}</span>
           </button>
+          <button
+            type="button"
+            class="secondary-button !px-2.5 gap-1"
+            :title="t('viewport.hideControls')"
+            :aria-label="t('viewport.hideControls')"
+            @click="showToolbar = false"
+          >
+            <EyeOff class="size-3.5" />
+          </button>
         </div>
+        <button
+          v-else
+          type="button"
+          class="secondary-button absolute bottom-4 right-3 z-20 !min-h-9 !px-3 !py-1.5 gap-1.5 text-xs shadow-md backdrop-blur-md bg-white/90 dark:bg-slate-950/85"
+          :title="t('viewport.showControls')"
+          :aria-label="t('viewport.showControls')"
+          @click="showToolbar = true"
+        >
+          <Eye class="size-3.5 text-indigo-500 dark:text-indigo-400" />
+          <span>{{ t('viewport.showControls') }}</span>
+        </button>
       </div>
       <p v-if="selectedReference" class="border-t border-slate-200 dark:border-slate-800 p-4 text-xs leading-6 text-slate-600 dark:text-slate-400">
         {{ selectedReference.description }}

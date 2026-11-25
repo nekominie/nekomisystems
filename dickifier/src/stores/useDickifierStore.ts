@@ -8,6 +8,8 @@ import { normalizeSection, cloneModelData as clone, parseModel, isRecord } from 
 import { modelService, ModelRepositoryError } from '../services';
 import { useAuthStore } from './useAuthStore';
 import { buildModelFromDetail } from '../utils/communityModel';
+import { normalizeBodyProfile } from '../utils/bodyProfile';
+import type { BodyProfile } from '../types/dickifier';
 export { STORAGE_KEY } from '../services/LocalModelRepository';
 import { STORAGE_KEY } from '../services/LocalModelRepository';
 import type {
@@ -89,6 +91,7 @@ function isUneditedDefaultModel(model: DickifierModel): boolean {
     JSON.stringify(model.glans) === JSON.stringify(DEFAULT_ANATOMY.glans) &&
     JSON.stringify(model.foreskin) === JSON.stringify(DEFAULT_ANATOMY.foreskin) &&
     JSON.stringify(model.skin) === JSON.stringify(DEFAULT_ANATOMY.skin)
+    && !model.bodyProfile?.heightCm && !model.bodyProfile?.weightKg
   );
 }
 
@@ -120,6 +123,7 @@ export const useDickifierStore = defineStore('dickifier', {
     activeTab: 'studio' as StudioTab,
     is2DMode: false,
     showRuler: true,
+    showBodyContext: false,
     savedModels: [] as DickifierModel[],
     storageError: '',
     storagePending: 0,
@@ -178,7 +182,8 @@ export const useDickifierStore = defineStore('dickifier', {
           JSON.stringify(snap.curvature) !== JSON.stringify(state.currentModel.curvature) ||
           JSON.stringify(snap.glans) !== JSON.stringify(state.currentModel.glans) ||
           JSON.stringify(snap.foreskin) !== JSON.stringify(state.currentModel.foreskin) ||
-          JSON.stringify(snap.skin) !== JSON.stringify(state.currentModel.skin)
+          JSON.stringify(snap.skin) !== JSON.stringify(state.currentModel.skin) ||
+          JSON.stringify(snap.bodyProfile) !== JSON.stringify(state.currentModel.bodyProfile)
         );
       } catch {
         return true;
@@ -186,6 +191,13 @@ export const useDickifierStore = defineStore('dickifier', {
     },
   },
   actions: {
+    updateBodyProfile(partial: Partial<BodyProfile>) {
+      this.currentModel.bodyProfile = normalizeBodyProfile({ ...this.currentModel.bodyProfile, ...partial });
+      // Guardado local habitual; no iniciar publicación ni sincronización remota.
+      this.currentModel.updatedAt = new Date().toISOString();
+      persistActiveDraft(this.currentModel);
+      this.triggerAutosave();
+    },
     updateDimensions(partial: Partial<AnatomyDimensions>) {
       this.currentModel.dimensions = normalizeSection('dimensions', partial, this.currentModel.dimensions);
       this.touch();
@@ -376,6 +388,7 @@ export const useDickifierStore = defineStore('dickifier', {
           girthCm: Number(model.dimensions.girth.toFixed(1)),
           curvatureDirection: model.curvature.direction,
           curvatureDegrees: model.curvature.degrees,
+          ...(model.bodyProfile ? normalizeBodyProfile(model.bodyProfile) : {}),
           anatomyPayload: model,
           editToken: authStore.getEditToken(id),
         };

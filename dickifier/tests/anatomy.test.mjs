@@ -71,13 +71,23 @@ test('longitud en cm y perímetro escalan la geometría sin cambiar topología',
   model.glans.urethraDepth = 0;
   model.foreskin.isCircumcised = true;
   const initial = builder.build(model);
-  assert.ok(Math.abs(initial.bounds.max.y - model.dimensions.length) < 1e-5);
+  assert.ok(Math.abs(initial.spine.getLength() - model.dimensions.length) < 1e-5);
   model.dimensions.length *= 1.5;
   model.dimensions.girth *= 1.4;
   const next = builder.build(model);
-  assert.ok(Math.abs(next.bounds.max.y / initial.bounds.max.y - 1.5) < 1e-5);
+  assert.ok(Math.abs(next.spine.getLength() / initial.spine.getLength() - 1.5) < 1e-5);
   assert.ok(Math.abs(next.bounds.max.x / initial.bounds.max.x - 1.4) < 1e-5);
   assert.equal(initial.body.index.count, next.body.index.count);
+  // La proyección vertical no es la longitud anatómica de un glande inclinado.
+  // Con escala uniforme, la figura completa sí debe conservar sus proporciones.
+  model.dimensions.girth *= 1.5 / 1.4;
+  const scaled = builder.build(model);
+  const originalPositions = initial.body.attributes.position.array;
+  const scaledPositions = scaled.body.attributes.position.array;
+  for (let i = 0; i < originalPositions.length; i++) {
+    assert.ok(Math.abs(scaledPositions[i] - originalPositions[i] * 1.5) < 3e-6, `escala uniforme: ${i}`);
+  }
+  dispose(scaled);
   dispose(initial); dispose(next);
 });
 

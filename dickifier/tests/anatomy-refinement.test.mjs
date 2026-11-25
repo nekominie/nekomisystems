@@ -25,7 +25,7 @@ const dispose = result => { result.body.dispose(); result.foreskin?.dispose(); }
 function isolated() {
   const model = createDefaultModel();
   model.skin.veinIntensity = 0; model.skin.organicNoise = 0;
-  model.foreskin.isCircumcised = true; model.glans.tilt = 0;
+  model.foreskin.isCircumcised = true; model.glans.tilt = -30;
   return model;
 }
 const vertex = (geometry, row, angle) => new Vector3().fromBufferAttribute(geometry.attributes.position, row * stride + angle);
@@ -91,19 +91,68 @@ test('la corona desciende proximalmente más en dorso que en cara ventral', () =
   dispose(flat); dispose(sloped);
 });
 
-test('frenillo es un puente ventral continuo y no una deformación dorsal global', () => {
+test('el frenillo profundiza un surco ventral continuo sin deformar el dorso', () => {
   const model = isolated();
   model.glans.frenulum = 0;
   const zero = builder.build(model);
+  model.glans.frenulum = 0.5;
+  const half = builder.build(model);
   model.glans.frenulum = 1;
   const full = builder.build(model);
   for (const row of [61, 64, 72, 90]) {
-    assert.ok(vertex(full.body, row, 0).z > vertex(zero.body, row, 0).z + 0.005, `fila ${row}`);
+    assert.ok(vertex(half.body, row, 0).z < vertex(zero.body, row, 0).z - 0.002, `surco intermedio: fila ${row}`);
+    assert.ok(vertex(full.body, row, 0).z < vertex(half.body, row, 0).z - 0.002, `surco profundo: fila ${row}`);
     assert.ok(vertex(full.body, row, 24).distanceTo(vertex(zero.body, row, 24)) < 1e-7);
   }
   assert.equal(full.body.attributes.position.getY(full.body.attributes.position.count - 1),
     zero.body.attributes.position.getY(zero.body.attributes.position.count - 1));
-  dispose(zero); dispose(full);
+  dispose(zero); dispose(half); dispose(full);
+});
+
+test('tilt antiguo no rota ni deforma la anatomía en ninguna dirección', () => {
+  for (const direction of ['straight', 'up', 'right']) {
+    const model = isolated();
+    model.glans.tilt = -30;
+    model.glans.widthX = 1.3; model.glans.widthY = 0.8;
+    Object.assign(model.curvature, { direction, degrees: 40, erectionAngle: 75 });
+    const neutral = builder.build(model);
+    for (const tilt of [-30, -15, -5, 5, 15, 30]) {
+      model.glans.tilt = tilt;
+      const inclined = builder.build(model);
+      for (const attribute of ['position', 'normal']) {
+        assert.deepEqual(inclined.body.attributes[attribute].array, neutral.body.attributes[attribute].array,
+          `orientación fija: ${direction}/${tilt}/${attribute}`);
+      }
+      assert.deepEqual(inclined.body.index.array, neutral.body.index.array, 'malla sigue conectada');
+      dispose(inclined);
+    }
+    dispose(neutral);
+  }
+});
+
+test('ignorar tilt también conserva el cuello, el prepucio y las costuras UV', () => {
+  const model = isolated();
+  model.glans.tilt = -30;
+  model.foreskin.isCircumcised = false;
+  model.foreskin.coverage = 1;
+  const neutral = builder.build(model);
+  for (const tilt of [-15, -5, 5, 30]) {
+    model.glans.tilt = tilt;
+    const inclined = builder.build(model);
+    assert.deepEqual(inclined.body.attributes.position.array, neutral.body.attributes.position.array);
+    assert.deepEqual(inclined.foreskin.attributes.position.array, neutral.foreskin.attributes.position.array);
+    assert.deepEqual(inclined.foreskin.attributes.normal.array, neutral.foreskin.attributes.normal.array);
+    const rows = neutral.foreskin.attributes.position.count / stride;
+    for (const geometry of [inclined.body, inclined.foreskin]) {
+      for (const name of ['position', 'normal']) assert.ok([...geometry.attributes[name].array].every(Number.isFinite));
+      const count = geometry === inclined.body ? 112 : rows;
+      for (let row = 0; row < count; row++) {
+        assert.deepEqual(vertex(geometry, row, 0), vertex(geometry, row, 48), 'sin abertura en costura UV');
+      }
+    }
+    dispose(inclined);
+  }
+  dispose(neutral);
 });
 
 test('cuerpo esponjoso produce un relieve positivo longitudinal regulable', () => {
@@ -166,7 +215,11 @@ test('el meato comienza en la transición del frenillo y no deforma el dorso', (
   assert.equal(vertex(closed.body, 92, 0).z, vertex(open.body, 92, 0).z, 'respeta el frenillo proximal');
   for (const row of [96, 100, 104, 108, 111]) {
     assert.ok(vertex(closed.body, row, 0).z - vertex(open.body, row, 0).z > 0.005, `hendidura continua: ${row}`);
-    assert.equal(vertex(closed.body, row, 24).z, vertex(open.body, row, 24).z, 'sin surco dorsal');
+    const s = 1 - (1 - (row - 64) / 48) ** 1.5;
+    const dorsalDelta = vertex(open.body, row, 24).sub(vertex(closed.body, row, 24));
+    // La depresión apical puede moverse axialmente, pero no talla un surco radial dorsal.
+    const radialDirection = new Vector3(0, 0.5 * s, 1).normalize();
+    assert.ok(Math.abs(dorsalDelta.dot(radialDirection)) < 1e-6, 'sin surco dorsal');
     assert.equal(vertex(open.body, row, 0).x, vertex(open.body, row, 48).x, 'costura ventral soldada');
   }
   dispose(closed); dispose(open);
@@ -227,6 +280,7 @@ test('combinaciones extremas permanecen finitas y apoyadas sin elevar la raíz',
 
 test('modelos antiguos reciben nuevos defaults, límites y reinicio por categoría', () => {
   const model = createDefaultModel();
+  assert.equal(model.glans.tilt, 0, 'sin inclinación independiente');
   for (const key of ['coronaSlope', 'frenulum', 'urethraRidge']) delete model.glans[key];
   delete model.skin.organicNoise;
   const migrated = parseModel(model);
@@ -236,7 +290,8 @@ test('modelos antiguos reciben nuevos defaults, límites y reinicio por categor�
   assert.equal(migrated.skin.organicNoise, 0.3);
   setActivePinia(createPinia());
   const store = useDickifierStore();
-  store.updateGlans({ coronaSlope: 4, frenulum: -1, urethraRidge: NaN });
+  store.updateGlans({ coronaSlope: 4, frenulum: -1, urethraRidge: NaN, tilt: 30 });
+  assert.equal(store.currentModel.glans.tilt, 0);
   store.updateSkin({ organicNoise: 5 });
   assert.equal(store.currentModel.glans.coronaSlope, 1); assert.equal(store.currentModel.glans.frenulum, 0);
   assert.equal(store.currentModel.glans.urethraRidge, 0.45); assert.equal(store.currentModel.skin.organicNoise, 1);

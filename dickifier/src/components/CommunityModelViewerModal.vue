@@ -8,12 +8,15 @@ import { getCountryFlagUrl, getCountryName } from '../utils/countries';
 import { cylindricalVolume, nominalWidth } from '../utils/modelMetrics';
 import { NORMAL_REFERENCES, percentileOf } from '../utils/statistics';
 import { CONDOM_BANDS } from '../utils/health';
+import { communityBodyProfile } from '../utils/bodyProfile';
+import BodyContextInfo from './BodyContextInfo.vue';
 import type { DickifierModel, CommunityModelSummary } from '../types/dickifier';
 import {
   X,
   BadgeCheck,
   User,
   Eye,
+  EyeOff,
   ThumbsUp,
   Box,
   RotateCcw,
@@ -51,17 +54,21 @@ const ready = ref(false);
 
 const is2DMode = ref(false);
 const showRuler = ref(true);
+const showBodyContext = ref(false);
+const inspectedProfile = computed(() => communityBodyProfile(props.summary ?? {}, props.model?.bodyProfile));
 const wireframe = ref(false);
 const isCurved = ref(true); // Curvo por defecto
+const showToolbar = ref(true);
 const isVoting = ref(false);
 const localUpvotes = ref<number | null>(null);
 const copiedCode = ref(false);
 
 function getRenderModel(): DickifierModel | null {
   if (!props.model) return null;
-  if (isCurved.value) return props.model;
+  if (isCurved.value) return { ...props.model, bodyProfile: inspectedProfile.value };
   return {
     ...props.model,
+    bodyProfile: inspectedProfile.value,
     curvature: {
       ...props.model.curvature,
       direction: 'straight',
@@ -79,6 +86,7 @@ function updateSceneModel() {
 }
 
 watch(isCurved, updateSceneModel);
+watch(inspectedProfile, updateSceneModel);
 
 async function copyShortCode() {
   const code = props.model?.shortCode || props.summary?.shortCode;
@@ -211,6 +219,7 @@ function init3D(attempt = 0) {
     manager.resize(finalWidth, finalHeight);
     const target = getRenderModel();
     if (target) manager.updateModel(target);
+    manager.setBodyContext(showBodyContext.value);
     manager.set2DMode(is2DMode.value);
     manager.toggleRuler(showRuler.value);
     manager.setWireframe(wireframe.value);
@@ -303,6 +312,7 @@ watch(mobileTab, (tab) => {
 
 watch(is2DMode, (v) => manager?.set2DMode(v));
 watch(showRuler, (v) => manager?.toggleRuler(v));
+watch(showBodyContext, (v) => manager?.setBodyContext(v));
 watch(wireframe, (v) => manager?.setWireframe(v));
 watch(() => themeStore.theme, (theme) => manager?.setTheme(theme));
 
@@ -340,7 +350,7 @@ async function handleVote() {
 
 function handleAddToComparator() {
   if (props.model) {
-    emit('addToComparator', props.model);
+    emit('addToComparator', { ...props.model, bodyProfile: inspectedProfile.value });
   }
 }
 
@@ -348,7 +358,7 @@ function handleCloneToStudio() {
   if (!props.model) return;
   const confirmed = window.confirm(t('community.cloneConfirm'));
   if (confirmed) {
-    emit('cloneToStudio', props.model);
+    emit('cloneToStudio', { ...props.model, bodyProfile: inspectedProfile.value });
   }
 }
 
@@ -551,6 +561,7 @@ onUnmounted(() => {
 
             <!-- BOTONERA FLOTANTE DE HERRAMIENTAS 3D -->
             <div
+              v-if="showToolbar"
               class="absolute inset-x-2 sm:inset-x-3 bottom-2 sm:bottom-3 z-20 flex flex-wrap justify-center items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-300/80 dark:border-slate-800 bg-white/90 dark:bg-slate-950/90 p-1 sm:p-1.5 backdrop-blur-md shadow-md text-xs select-none"
               role="toolbar"
               aria-label="Herramientas de inspección 3D"
@@ -568,6 +579,12 @@ onUnmounted(() => {
               </button>
 
               <!-- Alternar Curvo / Recto -->
+              <button type="button" class="secondary-button !py-1 !px-2 text-xs"
+                :disabled="!ready || !!error" :aria-pressed="showBodyContext" data-testid="community-body-toggle"
+                @click="showBodyContext = !showBodyContext">{{ t('bodyContext.toggle') }}</button>
+              <button v-if="showBodyContext" type="button" class="secondary-button !py-1 !px-2 text-xs"
+                :disabled="!ready || !!error" data-testid="community-body-detail"
+                @click="manager?.focusAnatomy()">{{ t('bodyContext.detail') }}</button>
               <button
                 type="button"
                 class="secondary-button !py-1 !px-2 gap-1 text-xs"
@@ -589,7 +606,7 @@ onUnmounted(() => {
                 @click="resetCamera"
               >
                 <RotateCcw class="size-3.5" />
-                <span class="hidden sm:inline">{{ t('viewport.centerCamera') }}</span>
+                <span class="hidden sm:inline">{{ showBodyContext ? t('bodyContext.fullBody') : t('viewport.centerCamera') }}</span>
               </button>
 
               <!-- Vistas Rápidas -->
@@ -629,7 +646,29 @@ onUnmounted(() => {
                 <Grid class="size-3.5" />
                 <span>{{ t('viewport.mesh') }}</span>
               </button>
+
+              <!-- Ocultar controles -->
+              <button
+                type="button"
+                class="secondary-button !py-1 !px-2 gap-1 text-xs"
+                :title="t('viewport.hideControls')"
+                :aria-label="t('viewport.hideControls')"
+                @click="showToolbar = false"
+              >
+                <EyeOff class="size-3.5" />
+              </button>
             </div>
+            <button
+              v-else
+              type="button"
+              class="secondary-button absolute bottom-2 sm:bottom-3 right-2 sm:right-3 z-20 !min-h-8 !px-2.5 !py-1 gap-1.5 text-xs shadow-md backdrop-blur-md bg-white/90 dark:bg-slate-950/90"
+              :title="t('viewport.showControls')"
+              :aria-label="t('viewport.showControls')"
+              @click="showToolbar = true"
+            >
+              <Eye class="size-3.5 text-indigo-500 dark:text-indigo-400" />
+              <span>{{ t('viewport.showControls') }}</span>
+            </button>
           </div>
 
           <!-- COLUMNA DERECHA: FICHA BIOMÉTRICA DE LECTURA (Scroll independiente) -->
@@ -708,13 +747,13 @@ onUnmounted(() => {
                 <div>
                   <span class="text-slate-400 text-[10px] block">{{ t('community.height') }}</span>
                   <span class="font-semibold text-slate-800 dark:text-slate-200">
-                    {{ summary?.heightCm ? `${summary.heightCm} cm` : t('community.notSpecified') }}
+                    {{ inspectedProfile.heightCm ? `${inspectedProfile.heightCm} cm` : t('community.notSpecified') }}
                   </span>
                 </div>
                 <div>
                   <span class="text-slate-400 text-[10px] block">{{ t('community.weight') }}</span>
                   <span class="font-semibold text-slate-800 dark:text-slate-200">
-                    {{ summary?.weightKg ? `${summary.weightKg} kg` : t('community.notSpecified') }}
+                    {{ inspectedProfile.weightKg ? `${inspectedProfile.weightKg} kg` : t('community.notSpecified') }}
                   </span>
                 </div>
               </div>
@@ -727,6 +766,7 @@ onUnmounted(() => {
             </div>
 
             <!-- Características Anatómicas -->
+            <BodyContextInfo v-if="showBodyContext" :profile="inspectedProfile" />
             <div v-if="model" class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2 text-xs">
               <span class="block text-[10px] text-slate-500 font-mono uppercase">MORFOLOGÍA ANATÓMICA</span>
               <div class="space-y-1 font-mono text-[11px]">

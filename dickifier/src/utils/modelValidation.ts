@@ -1,6 +1,7 @@
 import { CATEGORY_CONTROLS, DEFAULT_ANATOMY } from '../config/anatomy';
 import type { AnatomySections } from '../config/anatomy';
 import type { AnatomyCategory, DickifierModel } from '../types/dickifier';
+import { normalizeBodyProfile } from './bodyProfile';
 
 export const cloneModelData = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -11,8 +12,10 @@ export const isRasterDataUrl = (value: unknown): value is string =>
 
 export function normalizeSection<K extends AnatomyCategory>(category: K, input: unknown, fallback: AnatomySections[K]): AnatomySections[K] {
   const result = { ...fallback };
-  if (!isRecord(input)) return result;
   const writable = result as unknown as Record<string, unknown>;
+  // Campo conservado para leer modelos anteriores, nunca para orientarlos.
+  if (category === 'glans') writable.tilt = 0;
+  if (!isRecord(input)) return result;
   for (const field of CATEGORY_CONTROLS[category]) {
     const value = input[field.key];
     if (typeof value === 'number' && Number.isFinite(value)) writable[field.key] = Math.max(field.min, Math.min(field.max, value));
@@ -47,6 +50,7 @@ export function parseModel(value: unknown): DickifierModel | null {
     id: value.id, name: value.name.trim().slice(0, 80),
     ...(typeof value.shortCode === 'string' && value.shortCode ? { shortCode: value.shortCode } : {}),
     createdAt: new Date(value.createdAt).toISOString(), updatedAt: new Date(value.updatedAt).toISOString(),
+    ...(value.bodyProfile !== undefined ? { bodyProfile: normalizeBodyProfile(value.bodyProfile) } : {}),
     dimensions: normalizeSection('dimensions', value.dimensions, DEFAULT_ANATOMY.dimensions),
     curvature: normalizeSection('curvature', value.curvature, DEFAULT_ANATOMY.curvature),
     glans: normalizeSection('glans', value.glans, DEFAULT_ANATOMY.glans),

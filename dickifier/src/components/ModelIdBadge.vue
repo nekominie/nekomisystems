@@ -96,6 +96,39 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback para móviles / HTTP / pérdida de foco tras async fetch
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    } finally {
+      document.body.removeChild(textarea);
+    }
+    return copied;
+  }
+  return false;
+}
+
 async function copyContinueOnOtherDeviceLink() {
   if (isGeneratingDeviceLink.value) return;
   isGeneratingDeviceLink.value = true;
@@ -104,9 +137,11 @@ async function copyContinueOnOtherDeviceLink() {
     let targetId = currentModel.value.id;
     let token = authStore.getEditToken(targetId);
 
-    // Si el usuario es anónimo y el modelo aún no tiene editToken,
-    // lo registramos en la nube para obtener su token de edición.
-    if (!token && !authStore.isAuthenticated) {
+    if (authStore.isAuthenticated) {
+      await store.syncAccountWorkspace();
+    } else if (!token) {
+      // Si el usuario es anónimo y el modelo aún no tiene editToken,
+      // lo registramos en la nube para obtener su token de edición.
       const payload = {
         name: currentModel.value.name.trim() || 'Modelo sin nombre',
         lengthCm: Number(currentModel.value.dimensions.length.toFixed(1)),
@@ -145,8 +180,8 @@ async function copyContinueOnOtherDeviceLink() {
     }
     const fullLink = `${baseUrl}?${query.toString()}`;
 
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(fullLink);
+    const ok = await copyTextToClipboard(fullLink);
+    if (ok) {
       copiedContinueLink.value = true;
       setTimeout(() => {
         copiedContinueLink.value = false;
@@ -171,36 +206,57 @@ onUnmounted(() => {
 <template>
   <div ref="badgeRef" class="relative rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/40 backdrop-blur-sm">
     <!-- MICRO-BARRA COMPACTA (Always Visible Strip) -->
-    <div class="flex items-center justify-between gap-3 px-3 py-2 sm:px-5">
-      <!-- Extremo Izquierdo: Identidad y Estado -->
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="grid size-6 place-items-center rounded-md bg-indigo-500/15 border border-indigo-400/25 text-indigo-500 dark:text-indigo-300 shrink-0">
-          <IdCard class="size-3.5" />
+    <div class="flex flex-col gap-2 px-3 py-2.5 sm:px-5 md:flex-row md:items-center md:justify-between md:gap-3">
+      <!-- Fila Superior en móvil (Identidad + Botón Ficha); en desktop se integra en línea -->
+      <div class="flex items-center justify-between gap-2 w-full md:w-auto md:contents">
+        <!-- Extremo Izquierdo: Identidad y Estado -->
+        <div class="flex items-center gap-2 min-w-0 flex-1 md:flex-initial">
+          <div class="grid size-6 place-items-center rounded-md bg-indigo-500/15 border border-indigo-400/25 text-indigo-500 dark:text-indigo-300 shrink-0">
+            <IdCard class="size-3.5" />
+          </div>
+
+          <span class="font-bold text-xs text-slate-800 dark:text-slate-200 truncate md:max-w-48 lg:max-w-60" :title="currentModel.name">
+            {{ currentModel.name }}
+          </span>
+
+          <!-- Chip de Estado -->
+          <span
+            class="hidden sm:inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-mono border shrink-0"
+            :class="isAutosaving
+              ? 'bg-indigo-500/10 border-indigo-500/25 text-indigo-600 dark:text-indigo-300'
+              : hasUnsavedChanges
+                ? 'bg-amber-500/10 border-amber-500/25 text-amber-600 dark:text-amber-300'
+                : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-300'"
+          >
+            <span
+              class="size-1.5 rounded-full"
+              :class="isAutosaving ? 'bg-indigo-500 animate-pulse' : hasUnsavedChanges ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'"
+              aria-hidden="true"
+            ></span>
+            <span>{{ isAutosaving ? t('common.savingLocally') : hasUnsavedChanges ? t('common.draft') : t('common.saved') }}</span>
+          </span>
         </div>
 
-        <span class="font-bold text-xs text-slate-800 dark:text-slate-200 truncate max-w-28 sm:max-w-44" :title="currentModel.name">
-          {{ currentModel.name }}
-        </span>
-
-        <!-- Chip de Estado -->
-        <span
-          class="hidden sm:inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-mono border"
-          :class="isAutosaving
-            ? 'bg-indigo-500/10 border-indigo-500/25 text-indigo-600 dark:text-indigo-300'
-            : hasUnsavedChanges
-              ? 'bg-amber-500/10 border-amber-500/25 text-amber-600 dark:text-amber-300'
-              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-300'"
-        >
-          <span
-            class="size-1.5 rounded-full"
-            :class="isAutosaving ? 'bg-indigo-500 animate-pulse' : hasUnsavedChanges ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'"
-            aria-hidden="true"
-          ></span>
-          <span>{{ isAutosaving ? t('common.savingLocally') : hasUnsavedChanges ? t('common.draft') : t('common.saved') }}</span>
-        </span>
+        <!-- Extremo Derecho: Botón Desplegable Ficha Técnica -->
+        <div class="shrink-0 md:order-last">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition border border-transparent"
+            :class="isCardOpen
+              ? 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 !border-indigo-400/30'
+              : 'text-indigo-600 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'"
+            aria-haspopup="dialog"
+            :aria-expanded="isCardOpen"
+            @click.stop="toggleCard"
+          >
+            <Eye class="size-3.5" />
+            <span>{{ t('badge.viewCard') }}</span>
+            <ChevronDown class="size-3 transition-transform duration-200" :class="{ 'rotate-180': isCardOpen }" />
+          </button>
+        </div>
       </div>
 
-      <!-- Zona Central: Micro-Pills Métricas (Scroll horizontal en móviles) -->
+      <!-- Zona Central: Micro-Pills Métricas (Fila limpia en móvil, centrada en desktop) -->
       <div class="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar text-nowrap">
         <div class="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300 shadow-sm">
           <span class="text-slate-400 font-semibold">{{ t('badge.length')[0] }}:</span>

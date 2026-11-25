@@ -28,15 +28,19 @@ export interface AnatomyGlans {
   length: number;
   /** Multiplicador del diámetro del cuerpo (0.7–1.5). */
   width: number;
+  /** Escala lateral local sobre el ancho general (0.7–1.5; 1 conserva el modelo). */
+  widthX: number;
+  /** Escala dorso–ventral local sobre el ancho general (0.7–1.5), no longitud axial. */
+  widthY: number;
   /** Prominencia relativa del reborde (0–1). */
   coronaFlare: number;
   /** Extensión proximal y caída de la corona (0–1). */
   coronaSlope: number;
-  /** Prominencia del puente ventral del frenillo (0–1). */
+  /** Profundidad del surco ventral del frenillo (0–1). */
   frenulum: number;
   /** Relieve longitudinal del cuerpo esponjoso ventral (0–1). */
   urethraRidge: number;
-  /** Inclinación en grados (-30–30). */
+  /** Campo legado: se admite al leer, se normaliza a 0 y no orienta la malla. */
   tilt: number;
   /** Apertura normalizada del meato (0–1). */
   urethraSpread: number;
@@ -73,12 +77,19 @@ export interface AnatomySkin {
   veinMapBlur?: number;
 }
 
+export interface BodyProfile {
+  heightCm: number | null;
+  weightKg: number | null;
+}
+
 export interface DickifierModel {
   id: string;
   shortCode?: string;
   name: string;
   createdAt: string;
   updatedAt: string;
+  /** Datos opcionales del cuerpo; los reemplazos visuales nunca se guardan como datos personales. */
+  bodyProfile?: BodyProfile;
   dimensions: AnatomyDimensions;
   curvature: AnatomyCurvature;
   glans: AnatomyGlans;
@@ -114,7 +125,7 @@ export function getFocusZoneForControl(category: AnatomyCategory, key: string): 
   }
   if (category === 'dimensions' && (key === 'length' || key === 'girth')) return 'full';
   if (category === 'glans' || category === 'foreskin') return 'glans';
-  if (['length', 'width', 'coronaFlare', 'coronaSlope', 'frenulum', 'tilt', 'urethraSpread', 'urethraWidth', 'urethraDepth', 'coverage', 'isCircumcised'].includes(key)) {
+  if (['length', 'width', 'widthX', 'widthY', 'coronaFlare', 'coronaSlope', 'frenulum', 'tilt', 'urethraSpread', 'urethraWidth', 'urethraDepth', 'coverage', 'isCircumcised'].includes(key)) {
     return 'glans';
   }
   return 'full';

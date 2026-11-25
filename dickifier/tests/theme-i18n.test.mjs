@@ -156,27 +156,10 @@ test('useThemeStore: asignación directa con setTheme', () => {
 test('useI18nStore: inicialización, traducción e interpolación de variables', () => {
   const i18nStore = useI18nStore();
 
-  // Por defecto en español
-  assert.equal(i18nStore.locale, 'es');
-  assert.equal(i18nStore.isSpanish, true);
-  assert.equal(i18nStore.isEnglish, false);
-
-  // Traducción en español
-  assert.equal(i18nStore.t('nav.studio'), 'Estudio 3D');
-  assert.equal(i18nStore.t('nav.health'), 'Salud & Preservativos');
-  assert.equal(i18nStore.t('badge.dimensions'), 'Dimensiones');
-  assert.equal(i18nStore.t('badge.length'), 'Longitud');
-
-  // Interpolación de variables
-  const translatedMsg = i18nStore.t('common.footerSavedIn', { location: 'Local' });
-  assert.ok(translatedMsg.includes('Local'), 'Debe contener el valor interpolado');
-
-  // Alternar a inglés
-  i18nStore.toggleLocale();
+  // Por defecto en inglés
   assert.equal(i18nStore.locale, 'en');
   assert.equal(i18nStore.isEnglish, true);
-  assert.equal(document.documentElement.lang, 'en');
-  assert.equal(localStorage.getItem('dickifier_lang'), 'en');
+  assert.equal(i18nStore.isSpanish, false);
 
   // Traducción en inglés
   assert.equal(i18nStore.t('nav.studio'), '3D Studio');
@@ -184,6 +167,10 @@ test('useI18nStore: inicialización, traducción e interpolación de variables',
   assert.equal(i18nStore.t('badge.dimensions'), 'Dimensions');
   assert.equal(i18nStore.t('badge.length'), 'Length');
   assert.equal(i18nStore.t('common.save'), 'Save');
+
+  // Interpolación de variables
+  const translatedMsg = i18nStore.t('common.footerSavedIn', { location: 'Local' });
+  assert.ok(translatedMsg.includes('Local'), 'Debe contener el valor interpolado');
 
   // Helpers de categoría y control
   assert.equal(i18nStore.getCategoryLabel('dimensions'), 'Dimensions');
@@ -195,7 +182,19 @@ test('useI18nStore: inicialización, traducción e interpolación de variables',
   assert.equal(mythsEn.length, 3);
   assert.ok(mythsEn[0].title.includes('average') || mythsEn[0].title.includes('promedio') || mythsEn[0].title.length > 0);
 
-  i18nStore.setLocale('es');
+  // Alternar a español
+  i18nStore.toggleLocale();
+  assert.equal(i18nStore.locale, 'es');
+  assert.equal(i18nStore.isSpanish, true);
+  assert.equal(document.documentElement.lang, 'es');
+  assert.equal(localStorage.getItem('dickifier_lang'), 'es');
+
+  // Traducción en español
+  assert.equal(i18nStore.t('nav.studio'), 'Estudio 3D');
+  assert.equal(i18nStore.t('nav.health'), 'Salud & Preservativos');
+  assert.equal(i18nStore.t('badge.dimensions'), 'Dimensiones');
+  assert.equal(i18nStore.t('badge.length'), 'Longitud');
+
   const mythsEs = i18nStore.tm('stats.mythsList');
   assert.ok(Array.isArray(mythsEs));
   assert.equal(mythsEs[0].title, '«El promedio es de 18–20 cm»');

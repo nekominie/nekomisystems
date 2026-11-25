@@ -6,19 +6,21 @@ import { useThemeStore } from '../stores/useThemeStore';
 import { useI18nStore } from '../stores/useI18nStore';
 import { SceneManager } from '../three/SceneManager';
 import type { QuickView } from '../three/SceneManager';
-import { Box, RotateCcw, Ruler, Grid } from 'lucide-vue-next';
+import BodyContextInfo from './BodyContextInfo.vue';
+import { Box, RotateCcw, Ruler, Grid, Eye, EyeOff } from 'lucide-vue-next';
 
 const store = useDickifierStore();
 const themeStore = useThemeStore();
 const i18nStore = useI18nStore();
 const { t } = i18nStore;
 
-const { currentModel, is2DMode, showRuler, activeTab } = storeToRefs(store);
+const { currentModel, is2DMode, showRuler, showBodyContext, activeTab } = storeToRefs(store);
 const container = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const error = ref('');
 const ready = ref(false);
 const wireframe = ref(false);
+const showToolbar = ref(true);
 
 const views = computed<{ id: QuickView; label: string }[]>(() => [
   { id: 'front', label: t('viewport.views.front') },
@@ -40,6 +42,7 @@ defineExpose({ showDorsal: () => manager?.setView('back') });
 watch(currentModel, (model) => manager?.updateModel(model), { deep: true });
 watch(is2DMode, (value) => manager?.set2DMode(value));
 watch(showRuler, (value) => manager?.toggleRuler(value));
+watch(showBodyContext, (value) => manager?.setBodyContext(value));
 watch(wireframe, (value) => manager?.setWireframe(value));
 watch(activeTab, syncActivity);
 watch(() => themeStore.theme, (theme) => manager?.setTheme(theme));
@@ -51,6 +54,7 @@ onMounted(() => {
     manager.setTheme(themeStore.theme);
     manager.resize(container.value.clientWidth, container.value.clientHeight);
     manager.updateModel(currentModel.value);
+    manager.setBodyContext(showBodyContext.value);
     manager.set2DMode(is2DMode.value);
     manager.toggleRuler(showRuler.value);
     manager.setWireframe(wireframe.value);
@@ -118,6 +122,7 @@ onUnmounted(() => {
         </span>
       </div>
       <div
+        v-if="showToolbar"
         class="absolute inset-x-3 bottom-4 z-20 flex flex-wrap justify-center gap-1.5 rounded-xl border border-slate-300/80 dark:border-slate-700/50 bg-white/90 dark:bg-slate-950/85 p-2 backdrop-blur-md shadow-md"
         role="toolbar"
         aria-label="Herramientas del visor"
@@ -126,9 +131,13 @@ onUnmounted(() => {
           <Box class="size-3.5" />
           <span>{{ is2DMode ? t('viewport.toggle2Dto3D') : t('viewport.toggle3Dto2D') }}</span>
         </button>
+        <button class="secondary-button" :disabled="!ready || !!error" :aria-pressed="showBodyContext"
+          data-testid="studio-body-toggle" @click="showBodyContext = !showBodyContext">{{ t('bodyContext.toggle') }}</button>
+        <button v-if="showBodyContext" class="secondary-button" :disabled="!ready || !!error" data-testid="studio-body-detail"
+          @click="manager?.focusAnatomy()">{{ t('bodyContext.detail') }}</button>
         <button class="secondary-button gap-1" :disabled="!ready || !!error" @click="resetCamera">
           <RotateCcw class="size-3.5" />
-          <span>{{ t('viewport.centerCamera') }}</span>
+          <span>{{ showBodyContext ? t('bodyContext.fullBody') : t('viewport.centerCamera') }}</span>
         </button>
         <button v-for="view in views" :key="view.id" class="secondary-button" :disabled="!ready || !!error"
           @click="setView(view.id)">
@@ -142,11 +151,32 @@ onUnmounted(() => {
           <Grid class="size-3.5" />
           <span>{{ t('viewport.mesh') }}</span>
         </button>
+        <button
+          type="button"
+          class="secondary-button !px-2.5 gap-1"
+          :title="t('viewport.hideControls')"
+          :aria-label="t('viewport.hideControls')"
+          @click="showToolbar = false"
+        >
+          <EyeOff class="size-3.5" />
+        </button>
       </div>
+      <button
+        v-else
+        type="button"
+        class="secondary-button absolute bottom-4 right-3 z-20 !min-h-9 !px-3 !py-1.5 gap-1.5 text-xs shadow-md backdrop-blur-md bg-white/90 dark:bg-slate-950/85"
+        :title="t('viewport.showControls')"
+        :aria-label="t('viewport.showControls')"
+        @click="showToolbar = true"
+      >
+        <Eye class="size-3.5 text-indigo-500 dark:text-indigo-400" />
+        <span>{{ t('viewport.showControls') }}</span>
+      </button>
     </div>
+    <BodyContextInfo v-if="showBodyContext" class="border-t border-slate-200 dark:border-slate-800 p-4" :profile="currentModel.bodyProfile" />
     <div class="flex flex-wrap justify-between gap-2 border-t border-slate-200 dark:border-slate-800 px-4 py-3 text-[10px] leading-5 text-slate-500">
       <span>Arrastra: orbitar · Rueda / pellizco: zoom · Botón derecho / dos dedos: desplazar</span>
-      <span>Regla vertical: cm y mm · Modelo educativo</span>
+      <span>{{ showBodyContext ? t('bodyContext.rulerNote') : 'Regla vertical: cm y mm · Modelo educativo' }}</span>
     </div>
   </section>
 </template>
