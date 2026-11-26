@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { apiRequest } from './services/api';
+import { recordModelView } from './services/communityApi';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import AnatomyInspector from './components/AnatomyInspector.vue';
@@ -77,8 +79,8 @@ function handleSettingsKeydown(e: KeyboardEvent) {
   }
 }
 
-function confirmLogout() {
-  authStore.logout();
+async function confirmLogout() {
+  await authStore.logout();
   isLogoutConfirmOpen.value = false;
 }
 
@@ -115,9 +117,9 @@ async function handleSyncCommunity() {
 }
 
 watch(
-  () => authStore.isAuthenticated,
+  () => !authStore.isCheckingSession && authStore.currentUser?.id,
   async (isAuth) => {
-    if (isAuth) {
+    if (isAuth && !authStore.isCheckingSession) {
       await store.restoreAccountWorkspace(true);
       await store.syncUserCloudModels();
     }
@@ -129,26 +131,22 @@ onMounted(async () => {
   document.addEventListener('click', handleSettingsClickOutside);
 
   await authStore.checkSession();
-  if (authStore.isAuthenticated) {
-    await store.restoreAccountWorkspace(false);
-    await store.syncUserCloudModels();
-  }
-
-  // Comprobar parámetros de URL para continuación multidispositivo (?model=...&token=...)
+  // Public model links do not accept editing credentials.
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
     const modelId = params.get('model');
-    const editToken = params.get('token');
+    if (params.has('token')) {
+      params.delete('token');
+      window.history.replaceState({}, document.title, window.location.pathname + (params.size ? '?' + params : ''));
+    }
 
     if (modelId) {
-      if (editToken) {
-        authStore.saveAnonymousToken(modelId, editToken);
-      }
       try {
-        const res = await fetch(`/api/dickifier/models/${modelId}`);
+        const res = await apiRequest(`/api/dickifier/models/${encodeURIComponent(modelId)}`);
         if (res.ok) {
           const detail = await res.json();
           const loadedModel = buildModelFromDetail(detail);
+          recordModelView(modelId);
           store.setModel(loadedModel);
           await store.saveModel();
           store.recordPublishedSnapshot(loadedModel);
@@ -172,6 +170,7 @@ onUnmounted(() => {
 
 <template>
   <div class="studio-shell">
+    <p v-if="authStore.sessionError" role="status" class="panel p-3 text-sm">{{ authStore.sessionError }}</p>
     <a href="#main-content" class="skip-link">{{ t('common.skipLink') }}</a>
     <header class="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-slate-950/80 backdrop-blur-md">
       <div class="mx-auto flex max-w-[1680px] items-center justify-between gap-2 sm:gap-4 px-3 py-3 sm:px-7">

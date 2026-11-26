@@ -525,7 +525,7 @@ export const es = {
     registerTitle: 'Crear Cuenta Seudónima',
     username: 'Nombre de usuario / Seudónimo',
     usernamePlaceholder: 'ej. bio_investigador',
-    password: 'Contraseña (mín. 6 caracteres)',
+    password: 'Contraseña',
     email: 'Correo electrónico (opcional)',
     emailPlaceholder: 'Para recuperación de cuenta',
     loginButton: 'Iniciar Sesión',

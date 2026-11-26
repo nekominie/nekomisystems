@@ -5,6 +5,8 @@ import { useDickifierStore } from '../stores/useDickifierStore';
 import { useI18nStore } from '../stores/useI18nStore';
 import { COUNTRIES, getCountryFlagUrl } from '../utils/countries';
 import type { CreateModelResponse } from '../types/dickifier';
+import { apiRequest, apiMessage, errorMessage, ApiError } from '../services/api';
+import { getCapabilities, SAFE_CAPABILITIES } from '../services/communityApi';
 import { normalizeBodyProfile } from '../utils/bodyProfile';
 import { X, CheckCircle2, KeyRound, BadgeCheck, User, Globe, ArrowRight, Copy, Check } from 'lucide-vue-next';
 
@@ -28,6 +30,12 @@ const weightKg = ref<number | ''>('');
 
 const busy = ref(false);
 const error = ref('');
+const capabilities = ref({ ...SAFE_CAPABILITIES });
+const requiresLogin = computed(() => !authStore.isAuthenticated && !capabilities.value.anonymousPublishingEnabled);
+async function loadCapabilities() {
+  try { capabilities.value = await getCapabilities(); }
+  catch (err) { capabilities.value = { ...SAFE_CAPABILITIES }; error.value = errorMessage(err); }
+}
 const publishedResult = ref<{ id: string; shortCode: string; isAnonymous: boolean; editToken?: string } | null>(null);
 
 const lengthFormatted = computed(() => store.currentModel.dimensions.length.toFixed(1));
@@ -73,6 +81,7 @@ async function copyShortCode() {
 
 async function publishModel() {
   if (busy.value) return;
+  if (requiresLogin.value) { error.value = apiMessage('login'); return; }
 
   const cleanTitle = modelTitle.value.trim();
   if (cleanTitle.length < 2) {
@@ -103,16 +112,14 @@ async function publishModel() {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-
-  if (authStore.token) {
-    headers['Authorization'] = `Bearer ${authStore.token}`;
-  }
-
   try {
-    const res = await fetch('/api/dickifier/models', {
+    const body = JSON.stringify(payload);
+    if (new TextEncoder().encode(body).byteLength > capabilities.value.maxRequestBodyBytes
+      || [model.skin.customVeinTexture, model.skin.veinHeightTexture].some(value => value && value.length > capabilities.value.maxTextureCharacters)) throw new ApiError(413);
+    const res = await apiRequest('/api/dickifier/models', {
       method: 'POST',
       headers,
-      body: JSON.stringify(payload),
+      body,
     });
 
     const data: CreateModelResponse = await res.json();
@@ -158,7 +165,7 @@ async function publishModel() {
 
     emit('published', data.id);
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'No se pudo conectar con el servidor para publicar.';
+    error.value = errorMessage(err);
   } finally {
     busy.value = false;
   }
@@ -175,6 +182,7 @@ watch(
   (open) => {
     if (open) {
       resetModal();
+      void loadCapabilities();
       document.body.style.overflow = 'hidden';
       nextTick(() => {
         dialog.value?.showModal();
@@ -189,6 +197,7 @@ watch(
 onMounted(() => {
   previousOverflow = document.body.style.overflow;
   if (authStore.isPublishModalOpen) {
+    void loadCapabilities();
     document.body.style.overflow = 'hidden';
     dialog.value?.showModal();
   }
@@ -281,6 +290,10 @@ onUnmounted(() => {
 
         <!-- Formulario de publicación -->
         <div v-else class="space-y-5">
+          <p v-if="requiresLogin" role="status" class="rounded-lg border border-indigo-400/30 p-3 text-xs">
+            {{ apiMessage('login') }}
+            <button type="button" class="ml-2 underline" @click="openAuth">{{ t('auth.loginButton') }}</button>
+          </p>
           <!-- Alerta de Error -->
           <p v-if="error" role="alert" class="rounded-lg border border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300 leading-5">
             {{ error }}
@@ -358,7 +371,7 @@ onUnmounted(() => {
                 </button>
               </div>
               <p class="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                Se generará una clave de edición local para este dispositivo. No necesitas correo ni registro.
+                {{ requiresLogin ? apiMessage('login') : (i18nStore.locale === 'es' ? 'Se guardará una clave de edición local en este navegador.' : 'An editing key will be saved locally in this browser.') }}
               </p>
             </div>
           </div>
@@ -440,7 +453,7 @@ onUnmounted(() => {
             <button type="button" class="secondary-button" :disabled="busy" @click="close">
               Cancelar
             </button>
-            <button type="button" class="primary-button min-w-36 gap-1.5" :disabled="busy" @click="publishModel">
+            <button type="button" class="primary-button min-w-36 gap-1.5" :disabled="busy || requiresLogin" @click="publishModel">
               <Globe class="size-3.5" />
               <span>{{ busy ? 'Publicando…' : 'Publicar Modelo' }}</span>
             </button>

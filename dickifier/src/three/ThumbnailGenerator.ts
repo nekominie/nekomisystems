@@ -25,6 +25,7 @@ import { DermalMaterials, updateTissueColors } from './Materials';
 import { DEFAULT_ANATOMY } from '../config/anatomy';
 import { communityBodyProfile } from '../utils/bodyProfile';
 import { normalizeSection, parseModel } from '../utils/modelValidation';
+import { apiMessage } from '../services/api';
 
 export class ThumbnailGenerator {
   private static instance: ThumbnailGenerator | null = null;
@@ -119,15 +120,16 @@ export class ThumbnailGenerator {
     return this.available;
   }
 
-  public getCached(id: string): string | undefined {
-    return this.cache.get(id);
+  public getCached(id: string, updatedAt?: string): string | undefined {
+    if (updatedAt) return this.cache.get(`${id}:${updatedAt}`);
+    return [...this.cache].reverse().find(([key]) => key.startsWith(`${id}:`))?.[1];
   }
 
   public async generateThumbnail(
     modelSummary: CommunityModelSummary,
     anatomyPayload?: unknown
   ): Promise<string> {
-    const key = modelSummary.id;
+    const key = `${modelSummary.id}:${modelSummary.updatedAt}`;
     const payload = anatomyPayload ?? modelSummary.anatomyPayload;
 
     if (this.cache.has(key)) {
@@ -142,6 +144,7 @@ export class ThumbnailGenerator {
       .then((dataUrl) => {
         if (dataUrl) {
           this.cache.set(key, dataUrl);
+          while (this.cache.size > 48) this.cache.delete(this.cache.keys().next().value!);
         }
         return dataUrl;
       })
@@ -230,7 +233,9 @@ export class ThumbnailGenerator {
     payload?: unknown
   ): DickifierModel {
     const targetPayload = payload ?? summary.anatomyPayload;
+    if (!targetPayload || typeof targetPayload !== 'object') throw new Error(apiMessage('geometry'));
     const raw = (targetPayload && typeof targetPayload === 'object') ? (targetPayload as Record<string, unknown>) : null;
+    if (!raw?.dimensions || typeof raw.dimensions !== 'object') throw new Error(apiMessage('geometry'));
 
     // Dimensiones
     const rawDims = (raw?.dimensions && typeof raw.dimensions === 'object') ? (raw.dimensions as Record<string, unknown>) : {};

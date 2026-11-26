@@ -144,9 +144,7 @@ test('buildModelFromDetail conserva shortCode en todas las ramas de reconstrucci
     anatomyPayload: null,
   };
 
-  const model3 = buildModelFromDetail(detailFallback);
-  assert.equal(model3.id, detailFallback.id);
-  assert.equal(model3.shortCode, 'DK-9P3V', 'shortCode debe preservarse en rama de fallback');
+  assert.throws(() => buildModelFromDetail(detailFallback), /geometry|geometría/);
 });
 
 test('The Comparator importa modelos por ShortCode y preserva identidad', () => {
@@ -167,7 +165,7 @@ test('The Comparator importa modelos por ShortCode y preserva identidad', () => 
     viewsCount: 250,
     createdAt: '2026-11-20T12:00:00Z',
     updatedAt: '2026-11-20T12:00:00Z',
-    anatomyPayload: null,
+    anatomyPayload: { dimensions: { length: 17.0, girth: 13.5 } },
   };
 
   const importedModel = buildModelFromDetail(importedDetail);

@@ -173,6 +173,7 @@ test('reconstructModel: extrae automáticamente anatomyPayload cuando no se pasa
     curvatureDirection: 'left',
     curvatureDegrees: 18,
     anatomyPayload: {
+      dimensions: { length: 18.0, girth: 14.0 },
       foreskin: { isCircumcised: false, coverage: 0.95 },
       skin: { toneHex: '#8d5524', glansColorHex: '#6d214f' },
       glans: { coronaFlare: 0.65 },

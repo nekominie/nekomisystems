@@ -153,6 +153,7 @@ test('Desacoplamiento: inspeccionar un modelo no altera el modelo del Studio del
 
   // Se abre e inspecciona un modelo de la comunidad (Apollo Titan)
   const inspectedModel = buildModelFromDetail({
+    anatomyPayload: { dimensions: { length: 21.0, girth: 15.0 } },
     id: 'comm-999',
     name: 'Modelo Comunitario Ajeno',
     lengthCm: 21.0,

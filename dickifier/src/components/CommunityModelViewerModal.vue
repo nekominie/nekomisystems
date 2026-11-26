@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { apiRequest, errorMessage } from '../services/api';
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useThemeStore } from '../stores/useThemeStore';
 import { useI18nStore } from '../stores/useI18nStore';
@@ -326,23 +327,24 @@ function setView(view: QuickView) {
 
 async function handleVote() {
   if (!props.summary || authStore.hasVoted(props.summary.id) || isVoting.value) return;
+  const modelId = props.summary.id;
   isVoting.value = true;
   try {
-    const res = await fetch(`/api/dickifier/models/${props.summary.id}/vote`, {
+    const res = await apiRequest(`/api/dickifier/models/${props.summary.id}/vote`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Voter-Fingerprint': authStore.voterFingerprint,
       },
     });
     if (res.ok) {
       const data = await res.json();
+      authStore.markVoted(modelId);
+      if (!props.isOpen || props.summary?.id !== modelId) return;
       localUpvotes.value = data.upvotesCount;
-      authStore.markVoted(props.summary.id);
-      emit('vote', props.summary.id);
+      emit('vote', modelId);
     }
   } catch (err) {
-    console.error('Error al votar modelo:', err);
+    error.value = errorMessage(err);
   } finally {
     isVoting.value = false;
   }

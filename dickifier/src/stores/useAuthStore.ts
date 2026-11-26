@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { AuthUser, CommunityModelSummary } from '../types/dickifier';
+import { apiRequest, authenticate, refreshSession, endSession, subscribeSession, errorMessage } from '../services/api';
+import type { AuthUser, CommunityModelSummary, CommunityPagedResult } from '../types/dickifier';
 
-const JWT_STORAGE_KEY = 'dickifier_jwt';
-const USER_STORAGE_KEY = 'dickifier_user';
 const EDIT_TOKENS_KEY = 'dickifier_edit_tokens';
 const VOTED_MODELS_KEY = 'dickifier_voted_models';
 const VOTER_FP_KEY = 'dickifier_voter_fp';
@@ -17,16 +16,6 @@ function getStorage(): Storage | null {
     // ignore
   }
   return null;
-}
-
-function loadStoredUser(): AuthUser | null {
-  try {
-    const storage = getStorage();
-    const raw = storage ? storage.getItem(USER_STORAGE_KEY) : null;
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
-  } catch {
-    return null;
-  }
 }
 
 function loadEditTokens(): Record<string, string> {
@@ -63,8 +52,14 @@ function getOrCreateVoterFingerprint(): string {
 }
 
 export const useAuthStore = defineStore('dickifier-auth', () => {
-  const token = ref<string | null>(getStorage()?.getItem(JWT_STORAGE_KEY) ?? null);
-  const currentUser = ref<AuthUser | null>(loadStoredUser());
+  const token = ref<string | null>(null);
+  const expiresAt = ref<string | null>(null);
+  const sessionError = ref('');
+  const userModelsPage = ref(1);
+  const userModelsTotalPages = ref(1);
+  let modelsRevision = 0;
+  const ownedModelIds = new Set<string>();
+  const currentUser = ref<AuthUser | null>(null);
   const userModels = ref<CommunityModelSummary[]>([]);
   const cloudWorkspaceDraft = ref<{ model: unknown; updatedAt: string | null } | null>(null);
   const anonymousTokens = ref<Record<string, string>>(loadEditTokens());
@@ -88,13 +83,14 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
   function canEditCommunityModel(modelId: string): boolean {
     if (!modelId) return false;
     if (hasEditToken(modelId)) return true;
-    if (isAuthenticated.value && userModels.value.some((m) => m.id === modelId)) {
+    if (isAuthenticated.value && (ownedModelIds.has(modelId) || userModels.value.some((m) => m.id === modelId))) {
       return true;
     }
     return false;
   }
 
   function addUserModel(model: CommunityModelSummary) {
+    ownedModelIds.add(model.id);
     if (!userModels.value.some((m) => m.id === model.id)) {
       userModels.value.push(model);
     }
@@ -126,93 +122,67 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
     }
   }
 
-  async function login(username: string, password: string): Promise<void> {
-    const res = await fetch('/api/dickifier/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data?.message || 'Error al iniciar sesión.');
+  subscribeSession((value) => {
+    const changedUser = currentUser.value?.id !== value?.user.id;
+    token.value = value?.token ?? null;
+    expiresAt.value = value?.expiresAt ?? null;
+    currentUser.value = value?.user ?? null;
+    if (!value || changedUser) {
+      ownedModelIds.clear();
+      modelsRevision++;
+      userModels.value = [];
+      userModelsPage.value = 1;
+      userModelsTotalPages.value = 1;
+      cloudWorkspaceDraft.value = null;
     }
+  });
 
-    token.value = data.token;
-    currentUser.value = data.user;
-
-    const storage = getStorage();
-    storage?.setItem(JWT_STORAGE_KEY, data.token);
-    storage?.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+  async function login(username: string, password: string): Promise<void> {
+    await authenticate('login', { username, password });
     await checkSession();
     isAuthModalOpen.value = false;
   }
 
   async function register(username: string, password: string, email?: string): Promise<void> {
-    const res = await fetch('/api/dickifier/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username,
-        password,
-        email: email?.trim() || null,
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data?.message || 'Error al registrar la cuenta.');
-    }
-
-    token.value = data.token;
-    currentUser.value = data.user;
-
-    const storage = getStorage();
-    storage?.setItem(JWT_STORAGE_KEY, data.token);
-    storage?.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+    await authenticate('register', { username, password, email: email?.trim() || null });
     await checkSession();
     isAuthModalOpen.value = false;
   }
 
-  function logout() {
-    token.value = null;
-    currentUser.value = null;
-    userModels.value = [];
-    cloudWorkspaceDraft.value = null;
-    const storage = getStorage();
-    storage?.removeItem(JWT_STORAGE_KEY);
-    storage?.removeItem(USER_STORAGE_KEY);
+  async function logout(): Promise<void> {
+    sessionError.value = '';
+    try { await endSession(); }
+    catch (error) { sessionError.value = errorMessage(error); }
+  }
+
+  async function loadUserModels(page = 1): Promise<void> {
+    if (!token.value) return;
+    const requestRevision = ++modelsRevision;
+    const res = await apiRequest('/api/dickifier/auth/models?page=' + page + '&pageSize=20', {}, true);
+    const data: CommunityPagedResult<CommunityModelSummary> = await res.json();
+    if (requestRevision !== modelsRevision) return;
+    userModels.value = data.items;
+    data.items.forEach(model => ownedModelIds.add(model.id));
+    userModelsPage.value = data.page;
+    userModelsTotalPages.value = data.totalPages;
   }
 
   async function checkSession(): Promise<void> {
-    if (!token.value) {
-      currentUser.value = null;
-      userModels.value = [];
-      cloudWorkspaceDraft.value = null;
-      return;
-    }
-
     isCheckingSession.value = true;
+    sessionError.value = '';
     try {
-      const res = await fetch('/api/dickifier/auth/me', {
-        headers: {
-          Authorization: `Bearer ${token.value}`,
-        },
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        currentUser.value = data.user;
-        userModels.value = (data.models as CommunityModelSummary[]) || [];
-        cloudWorkspaceDraft.value = data.workspaceDraft
-          ? { model: data.workspaceDraft, updatedAt: data.workspaceDraftUpdatedAt ?? null }
-          : null;
-        getStorage()?.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
-      } else if (res.status === 401 || res.status === 403) {
-        logout();
-      }
-    } catch {
-      // En caso de fallo de red, se mantiene el usuario en caché local si existe
+      if (!token.value) await refreshSession();
+      const userId = currentUser.value?.id;
+      const res = await apiRequest('/api/dickifier/auth/me', {}, true);
+      const data = await res.json();
+      if (currentUser.value?.id !== userId || !token.value) return;
+      currentUser.value = data.user;
+      cloudWorkspaceDraft.value = data.workspaceDraft
+        ? { model: data.workspaceDraft, updatedAt: data.workspaceDraftUpdatedAt ?? null }
+        : null;
+      await loadUserModels();
+    } catch (error) {
+      sessionError.value = errorMessage(error);
     } finally {
       isCheckingSession.value = false;
     }
@@ -236,6 +206,11 @@ export const useAuthStore = defineStore('dickifier-auth', () => {
 
   return {
     token,
+    expiresAt,
+    sessionError,
+    userModelsPage,
+    userModelsTotalPages,
+    loadUserModels,
     currentUser,
     userModels,
     cloudWorkspaceDraft,

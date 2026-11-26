@@ -153,7 +153,7 @@ export interface CommunityModelSummary {
   countryCode?: string | null;
   heightCm?: number | null;
   weightKg?: number | null;
-  anatomyPayload?: DickifierModel | Record<string, unknown>;
+  anatomyPayload?: DickifierModel | Record<string, unknown> | null;
   upvotesCount: number;
   viewsCount: number;
   createdAt: string;

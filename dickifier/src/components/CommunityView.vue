@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue';
+import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useDickifierStore } from '../stores/useDickifierStore';
 import { useComparatorStore } from '../stores/useComparatorStore';
 import { useAuthStore } from '../stores/useAuthStore';
 import { COUNTRIES, getCountryFlagUrl, getCountryName } from '../utils/countries';
 import { buildModelFromDetail } from '../utils/communityModel';
-import { DEFAULT_ANATOMY } from '../config/anatomy';
-import { normalizeSection, parseModel } from '../utils/modelValidation';
+import { apiRequest, errorMessage } from '../services/api';
+import { listModels, modelDetails, recordModelView } from '../services/communityApi';
 import { thumbnailGenerator } from '../three/ThumbnailGenerator';
 import { useI18nStore } from '../stores/useI18nStore';
 import CommunityModelViewerModal from './CommunityModelViewerModal.vue';
@@ -46,6 +46,12 @@ const selectedCountry = ref<string>('');
 const searchQuery = ref('');
 const currentPage = ref(1);
 const pageSize = ref(12);
+let listController: AbortController | null = null;
+let detailController: AbortController | null = null;
+let pageRevision = 0;
+let inspectionRevision = 0;
+let thumbnailObserver: IntersectionObserver | null = null;
+const thumbnailErrors = ref<Record<string, boolean>>({});
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Estado de datos
@@ -74,7 +80,7 @@ function formatCurvature(direction: string, degrees: number): string {
 async function fetchGlobalStats() {
   loadingStats.value = true;
   try {
-    const res = await fetch('/api/dickifier/stats/global');
+    const res = await apiRequest('/api/dickifier/stats/global');
     if (res.ok) {
       globalStats.value = await res.json();
     }
@@ -86,29 +92,49 @@ async function fetchGlobalStats() {
 }
 
 // Generación de Thumbnails asíncrona
-async function loadThumbnailForModel(model: CommunityModelSummary) {
-  if (thumbnails.value[model.id]) return;
+async function loadThumbnailForModel(model: CommunityModelSummary, revision: number, signal: AbortSignal) {
+  if (thumbnails.value[model.id] || loadingThumbs.value[model.id]) return;
   loadingThumbs.value[model.id] = true;
   try {
-    const url = await thumbnailGenerator.generateThumbnail(model, model.anatomyPayload);
-    if (url) {
-      thumbnails.value[model.id] = url;
-    }
-  } catch (err) {
-    console.warn('Error generando snapshot 3D:', model.id, err);
+    const detail = await modelDetails.load(model.id, signal, model.updatedAt);
+    if (revision !== pageRevision || signal.aborted) return;
+    const url = await thumbnailGenerator.generateThumbnail(detail, detail.anatomyPayload);
+    if (revision !== pageRevision || signal.aborted) return;
+    if (url) thumbnails.value[model.id] = url;
+    else thumbnailErrors.value[model.id] = true;
+  } catch {
+    if (revision === pageRevision && !signal.aborted) thumbnailErrors.value[model.id] = true;
   } finally {
-    loadingThumbs.value[model.id] = false;
+    if (revision === pageRevision) loadingThumbs.value[model.id] = false;
   }
 }
 
-function loadAllThumbnails() {
-  for (const m of models.value) {
-    void loadThumbnailForModel(m);
-  }
+async function loadAllThumbnails(revision: number, signal: AbortSignal) {
+  await nextTick();
+  if (revision !== pageRevision || signal.aborted) return;
+  thumbnailObserver?.disconnect();
+  if (typeof IntersectionObserver === 'undefined') return;
+  thumbnailObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      thumbnailObserver?.unobserve(entry.target);
+      const model = models.value.find(model => model.id === (entry.target as HTMLElement).dataset.thumbnailId);
+      if (model) void loadThumbnailForModel(model, revision, signal);
+    }
+  }, { rootMargin: '100px' });
+  document.querySelectorAll('[data-thumbnail-id]').forEach(element => thumbnailObserver?.observe(element));
 }
 
 // Carga de Modelos Paginados
 async function fetchModels(clearThumbs = false) {
+  const revision = ++pageRevision;
+  listController?.abort();
+  listController = new AbortController();
+  const signal = listController.signal;
+  thumbnailObserver?.disconnect();
+  thumbnails.value = {};
+  loadingThumbs.value = {};
+  thumbnailErrors.value = {};
   if (clearThumbs) {
     thumbnailGenerator.clearCache();
     thumbnails.value = {};
@@ -132,19 +158,17 @@ async function fetchModels(clearThumbs = false) {
   }
 
   try {
-    const res = await fetch(`/api/dickifier/models?${params.toString()}`);
-    if (!res.ok) {
-      throw new Error(i18nStore.locale === 'es' ? 'No se pudo cargar el listado del repositorio comunitario.' : 'Could not load community repository models.');
-    }
-    const data: CommunityPagedResult<CommunityModelSummary> = await res.json();
+    const data = await listModels(params, signal);
+    if (revision !== pageRevision || signal.aborted) return;
     models.value = data.items;
     totalCount.value = data.total;
     totalPages.value = Math.max(1, data.totalPages);
-    loadAllThumbnails();
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : (i18nStore.locale === 'es' ? 'Error desconocido al cargar modelos.' : 'Unknown error loading models.');
-  } finally {
     loadingModels.value = false;
+    void loadAllThumbnails(revision, signal);
+  } catch (err) {
+    if (revision === pageRevision && !signal.aborted) error.value = errorMessage(err);
+  } finally {
+    if (revision === pageRevision) loadingModels.value = false;
   }
 }
 
@@ -153,17 +177,9 @@ async function voteModel(model: CommunityModelSummary) {
   if (authStore.hasVoted(model.id) || votingIds.value.has(model.id)) return;
   votingIds.value.add(model.id);
 
-  const headers: Record<string, string> = {
-    'X-Voter-Fingerprint': authStore.voterFingerprint,
-  };
-  if (authStore.token) {
-    headers['Authorization'] = `Bearer ${authStore.token}`;
-  }
-
   try {
-    const res = await fetch(`/api/dickifier/models/${model.id}/vote`, {
+    const res = await apiRequest(`/api/dickifier/models/${encodeURIComponent(model.id)}/vote`, {
       method: 'POST',
-      headers,
     });
     if (res.ok) {
       const data = await res.json();
@@ -171,7 +187,7 @@ async function voteModel(model: CommunityModelSummary) {
       authStore.markVoted(model.id);
     }
   } catch (err) {
-    console.error('Error al votar:', err);
+    error.value = errorMessage(err);
   } finally {
     votingIds.value.delete(model.id);
   }
@@ -184,31 +200,41 @@ const viewingSummary = ref<CommunityModelSummary | null>(null);
 
 // Descargar el modelo anatómico completo desde la API
 async function fetchModelDetail(id: string): Promise<DickifierModel | null> {
+  const revision = ++inspectionRevision;
+  detailController?.abort();
+  detailController = new AbortController();
+  const signal = detailController.signal;
   loadingModelId.value = id;
   try {
-    const res = await fetch(`/api/dickifier/models/${id}`);
-    if (!res.ok) throw new Error(i18nStore.locale === 'es' ? 'Error al descargar el modelo anatómico.' : 'Error downloading anatomical model.');
-    const detail: CommunityModelDetail = await res.json();
+    const summary = models.value.find(model => model.id === id);
+    const detail = await modelDetails.load(id, signal, summary?.updatedAt);
+    if (revision !== inspectionRevision || signal.aborted) return null;
     return buildModelFromDetail(detail);
   } catch (err) {
-    alert(err instanceof Error ? err.message : (i18nStore.locale === 'es' ? 'No se pudo cargar el modelo.' : 'Could not load model.'));
+    if (revision === inspectionRevision && !signal.aborted) error.value = errorMessage(err);
     return null;
   } finally {
-    loadingModelId.value = null;
+    if (revision === inspectionRevision) loadingModelId.value = null;
   }
 }
 
-// Abrir en Modal de Inspección 3D (Desacoplado de Studio)
 async function openModelViewer(summary: CommunityModelSummary) {
   viewingSummary.value = summary;
   viewingModel.value = null;
   isViewerOpen.value = true;
   const fullModel = await fetchModelDetail(summary.id);
+  if (!isViewerOpen.value || viewingSummary.value?.id !== summary.id) return;
   if (fullModel) {
     viewingModel.value = fullModel;
-  } else {
-    isViewerOpen.value = false;
-  }
+    recordModelView(summary.id);
+  } else if (loadingModelId.value === null) isViewerOpen.value = false;
+}
+
+function closeViewer() {
+  isViewerOpen.value = false;
+  detailController?.abort();
+  inspectionRevision++;
+  loadingModelId.value = null;
 }
 
 // Importar copia a mi Studio (después de confirmación en modal)
@@ -273,6 +299,15 @@ onMounted(() => {
   thumbnailGenerator.clearCache();
   fetchGlobalStats();
   fetchModels();
+});
+
+onUnmounted(() => {
+  pageRevision++;
+  inspectionRevision++;
+  listController?.abort();
+  detailController?.abort();
+  thumbnailObserver?.disconnect();
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
 });
 
 defineExpose({
@@ -499,6 +534,7 @@ defineExpose({
       <article
         v-for="model in models"
         :key="model.id"
+        :data-thumbnail-id="model.id"
         class="panel p-3.5 flex flex-col justify-between transition-all duration-200 hover:border-indigo-500/40 hover:shadow-lg hover:shadow-indigo-500/5 group"
       >
         <!-- SECCIÓN HERO SUPERIOR: PREVIEW 3D (~65% de la tarjeta) -->
@@ -569,7 +605,7 @@ defineExpose({
               class="flex flex-col items-center justify-center gap-2 text-slate-400 dark:text-slate-700 animate-pulse"
             >
               <Box class="size-8 text-slate-400 dark:text-slate-700" />
-              <span class="font-mono text-[9px] text-slate-500 dark:text-slate-600 tracking-wider">{{ t('community.rendering3D') }}</span>
+              <span class="font-mono text-[9px] text-slate-500 dark:text-slate-600 tracking-wider">{{ thumbnailErrors[model.id] ? (i18nStore.locale === 'es' ? 'Vista previa no disponible' : 'Preview unavailable') : t('community.rendering3D') }}</span>
             </div>
           </div>
         </div>
@@ -690,7 +726,7 @@ defineExpose({
       :is-open="isViewerOpen"
       :model="viewingModel"
       :summary="viewingSummary"
-      @close="isViewerOpen = false"
+      @close="closeViewer"
       @vote="handleModalVote"
       @add-to-comparator="handleAddModalToComparator"
       @clone-to-studio="handleCloneToStudio"

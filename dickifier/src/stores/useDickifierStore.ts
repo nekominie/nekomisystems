@@ -1,3 +1,5 @@
+import { apiRequest, errorMessage } from '../services/api';
+import { modelDetails } from '../services/communityApi';
 import { defineStore } from 'pinia';
 import { DEFAULT_ANATOMY } from '../config/anatomy';
 import { NORMAL_REFERENCES, percentileOf } from '../utils/statistics';
@@ -269,19 +271,19 @@ export const useDickifierStore = defineStore('dickifier', {
 
       this.isCloudSyncing = true;
       try {
-        const res = await fetch('/api/dickifier/auth/workspace', {
+        const res = await apiRequest('/api/dickifier/auth/workspace', {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${authStore.token}`,
           },
           body: JSON.stringify({
             modelPayload: this.currentModel,
             updatedAt: this.currentModel.updatedAt,
           }),
-        });
+        }, true);
         return res.ok;
-      } catch {
+      } catch (error) {
+        authStore.sessionError = errorMessage(error);
         return false;
       } finally {
         this.isCloudSyncing = false;
@@ -390,21 +392,17 @@ export const useDickifierStore = defineStore('dickifier', {
           curvatureDegrees: model.curvature.degrees,
           ...(model.bodyProfile ? normalizeBodyProfile(model.bodyProfile) : {}),
           anatomyPayload: model,
-          editToken: authStore.getEditToken(id),
         };
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
         };
-        if (authStore.token) {
-          headers['Authorization'] = `Bearer ${authStore.token}`;
-        }
         const editToken = authStore.getEditToken(id);
         if (editToken) {
           headers['X-Edit-Token'] = editToken;
         }
 
-        const res = await fetch(`/api/dickifier/models/${id}`, {
+        const res = await apiRequest(`/api/dickifier/models/${encodeURIComponent(id)}`, {
           method: 'PUT',
           headers,
           body: JSON.stringify(payload),
@@ -422,28 +420,19 @@ export const useDickifierStore = defineStore('dickifier', {
       }
     },
     async syncUserCloudModels(): Promise<void> {
+      // Summaries are not geometry. Import a selected cloud model explicitly instead.
       const authStore = useAuthStore();
-      if (!authStore.isAuthenticated || !authStore.userModels.length) return;
-
-      for (const cloudModel of authStore.userModels) {
-        const existing = this.savedModels.find((m) => m.id === cloudModel.id);
-        if (!existing) {
-          try {
-            const res = await fetch(`/api/dickifier/models/${cloudModel.id}`);
-            if (res.ok) {
-              const detail = await res.json();
-              const fullModel = buildModelFromDetail(detail);
-              await modelService.save(fullModel);
-              this.recordPublishedSnapshot(fullModel);
-            }
-          } catch {
-            // ignore network error
-          }
-        } else {
-          this.recordPublishedSnapshot(existing);
-        }
+      for (const existing of this.savedModels) {
+        if (authStore.canEditCommunityModel(existing.id)) this.recordPublishedSnapshot(existing);
       }
+    },
+    async importCloudModel(id: string, signal?: AbortSignal): Promise<DickifierModel> {
+      const fullModel = buildModelFromDetail(await modelDetails.load(id, signal));
+      signal?.throwIfAborted();
+      if (!await modelService.save(fullModel)) throw new ModelRepositoryError('No se pudo importar el modelo.');
+      this.recordPublishedSnapshot(fullModel);
       await this.loadModels();
+      return fullModel;
     },
     async loadModels(): Promise<void> {
       const revision = ++this.repositoryRevision;

@@ -2,6 +2,7 @@
 import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useI18nStore } from '../stores/useI18nStore';
+import { apiMessage, errorMessage } from '../services/api';
 import { X, ShieldCheck } from 'lucide-vue-next';
 
 const authStore = useAuthStore();
@@ -49,8 +50,8 @@ async function handleSubmit() {
     error.value = t('auth.username');
     return;
   }
-  if (!password.value || password.value.length < 6) {
-    error.value = t('auth.password');
+  if (!password.value || (activeTab.value === 'register' && (password.value.length < 12 || password.value.length > 128))) {
+    error.value = activeTab.value === 'register' ? apiMessage('password') : t('auth.password');
     return;
   }
 
@@ -64,7 +65,7 @@ async function handleSubmit() {
       resetForm();
     }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Error al procesar la solicitud.';
+    error.value = errorMessage(err);
   } finally {
     busy.value = false;
   }
@@ -179,12 +180,14 @@ onUnmounted(() => {
               id="auth-password"
               v-model="password"
               type="password"
-              minlength="6"
+              :minlength="activeTab === 'register' ? 12 : 1"
+              :maxlength="activeTab === 'register' ? 128 : undefined"
               required
               class="field w-full"
               placeholder="••••••••"
-              autocomplete="current-password"
+              :autocomplete="activeTab === 'register' ? 'new-password' : 'current-password'"
             />
+            <p v-if="activeTab === 'register'" class="mt-1 text-xs text-slate-500">{{ apiMessage('password') }}</p>
           </div>
 
           <div v-if="activeTab === 'register'">

@@ -66,7 +66,7 @@ test('countries utility: flags y nombres ISO correctos', () => {
   assert.equal(getCountryName(null), 'Internacional');
 });
 
-test('useAuthStore: gestión de tokens anónimos, votos y sesión', () => {
+test('useAuthStore: gestión de tokens anónimos, votos y sesión', async () => {
   const authStore = useAuthStore();
 
   assert.equal(authStore.isAuthenticated, false);
@@ -91,7 +91,9 @@ test('useAuthStore: gestión de tokens anónimos, votos y sesión', () => {
   authStore.currentUser = { id: 'u1', username: 'TestUser' };
   assert.equal(authStore.isAuthenticated, true);
 
-  authStore.logout();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, { status: 204 });
+  try { await authStore.logout(); } finally { globalThis.fetch = originalFetch; }
   assert.equal(authStore.isAuthenticated, false);
   assert.equal(authStore.currentUser, null);
   assert.equal(storage.get('dickifier_jwt'), undefined);

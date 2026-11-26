@@ -115,24 +115,37 @@ try {
   await sleep(2000);
 
   // 1. Verificar existencia del PiP en el DOM
-  const exists = await evaluate(`!!document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"]')`);
+  const pipSelector = 'aside[aria-label="Floating anatomical focus preview"], aside[aria-label="Vista previa flotante con enfoque anatómico"]';
+  const exists = await evaluate(`!!document.querySelector('${pipSelector}')`);
   assert.ok(exists, 'El componente FloatingFocusPreview debe montarse en el DOM');
 
   // Inicialmente no está visible
   const initialVisible = await evaluate(`
-    const el = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"]');
+    const el = document.querySelector('${pipSelector}');
     return Boolean(el && el.classList.contains('opacity-100'));
   `);
   assert.equal(initialVisible, false, 'La vista flotante debe estar inicialmente oculta');
 
   // 2. Simular interacción con slider de la categoría glans
-  // Cambiar a pestaña glans
+  // Cambiar a pestaña glans y desplazar hacia los controles (fuera del viewport principal)
   await evaluate(`
-    const btn = Array.from(document.querySelectorAll('button.category-button')).find(b => b.textContent.includes('Glande'));
-    if (btn) btn.click();
+    const btn = Array.from(document.querySelectorAll('button.category-button')).find(b => b.textContent.includes('Glans') || b.textContent.includes('Glande'));
+    if (btn) {
+      btn.click();
+    }
     return true;
   `);
   await sleep(300);
+
+  // Desplazar hasta el slider para que el visor 3D principal salga de pantalla (IntersectionObserver)
+  await evaluate(`
+    const slider = document.querySelector('input[type="range"]');
+    if (slider) {
+      slider.scrollIntoView({ block: 'center' });
+    }
+    return true;
+  `);
+  await sleep(400);
 
   // Iniciar interacción en un slider de glande
   await evaluate(`
@@ -145,106 +158,79 @@ try {
   `);
   await sleep(400);
 
-  // Verificar que ahora está visible con opacidad 100 y muestra el chip "Enfoque: Glande"
+  // Verificar que ahora está visible con opacidad 100 y muestra el chip "Glans" / "Glande"
   const isVisibleAfterPointer = await evaluate(`
-    const el = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"]');
+    const el = document.querySelector('${pipSelector}');
     return Boolean(el && el.classList.contains('opacity-100'));
   `);
   assert.ok(isVisibleAfterPointer, 'La vista previa debe mostrarse de inmediato al tocar un slider');
 
   const chipText = await evaluate(`
-    const el = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"] span.truncate');
+    const el = document.querySelector('${pipSelector}')?.querySelector('span.truncate');
     return el ? el.textContent.trim() : '';
   `);
-  assert.ok(chipText.includes('Glande'), `Chip debe decir 'Enfoque: Glande', obtenido: '${chipText}'`);
+  assert.ok(chipText.includes('Glans') || chipText.includes('Glande'), `Chip debe decir 'Glans' o 'Glande', obtenido: '${chipText}'`);
 
-  // 3. Probar botón de Fijar (Pin)
+  // 3. Probar botón de alternar cámara cíclico
   await evaluate(`
-    const pinBtn = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"] button[aria-label="Fijar vista previa"]');
-    if (pinBtn) pinBtn.click();
+    const aside = document.querySelector('${pipSelector}');
+    const camBtn = aside?.querySelector('button[aria-label^="Cycle camera angle"], button[aria-label^="Alternar ángulo"]');
+    if (camBtn) camBtn.click();
     return true;
   `);
-  await sleep(200);
+  await sleep(250);
 
-  const isPinned = await evaluate(`
-    const pinBtn = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"] button[aria-label="Fijar vista previa"]');
-    return Boolean(pinBtn && pinBtn.getAttribute('aria-pressed') === 'true');
+  const viewLabelAfterCycle = await evaluate(`
+    const aside = document.querySelector('${pipSelector}');
+    const camBtn = aside?.querySelector('button[aria-label^="Cycle camera angle"], button[aria-label^="Alternar ángulo"]');
+    return camBtn ? camBtn.getAttribute('aria-label') : '';
   `);
-  assert.ok(isPinned, 'El botón de fijar (Pin) debe reflejar el estado activo');
-
-  // Soltar slider: no debe cerrarse porque está fijado
-  await evaluate(`
-    const slider = document.querySelector('input[type="range"]');
-    if (slider) {
-      slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-    }
-    return true;
-  `);
-  // Esperar 4 segundos (supera los 3.5s de auto-cierre)
-  await sleep(4000);
-
-  const stillVisiblePinned = await evaluate(`
-    const el = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"]');
-    return Boolean(el && el.classList.contains('opacity-100'));
-  `);
-  assert.ok(stillVisiblePinned, 'El recuadro flotante fijado (pinned) NO debe desaparecer tras 3.5s');
+  assert.ok(viewLabelAfterCycle.includes(':'), `Botón de cámara debe reflejar el ángulo activo, obtenido: '${viewLabelAfterCycle}'`);
 
   // Capturar screenshot del recuadro flotante activo con WebGL mini-canvas
   const { data: shotData } = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(screenshot, Buffer.from(shotData, 'base64'));
-  console.log('PASS: FloatingFocusPreview visible y fijado verificado. Screenshot guardada en:', screenshot);
+  console.log('PASS: FloatingFocusPreview visible y cámara cíclica verificada. Screenshot guardada en:', screenshot);
 
-  // 4. Probar botón de Cerrar (×)
+  // 4. Probar botón de Minimizar y Expandir
   await evaluate(`
-    const closeBtn = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"] button[aria-label="Cerrar vista previa"]');
-    if (closeBtn) closeBtn.click();
+    const aside = document.querySelector('${pipSelector}');
+    const minBtn = aside?.querySelector('button[aria-label="Minimize preview"], button[aria-label="Minimizar vista previa"]');
+    if (minBtn) minBtn.click();
     return true;
   `);
-  await sleep(400);
+  await sleep(250);
 
-  const isClosed = await evaluate(`
-    const el = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"]');
+  const isMinimized = await evaluate(`
+    const aside = document.querySelector('${pipSelector}');
+    return Boolean(aside?.querySelector('button[aria-label="Expand preview"], button[aria-label="Expandir vista previa"]'));
+  `);
+  assert.ok(isMinimized, 'El botón de minimizar debe colapsar el panel flotante');
+
+  await evaluate(`
+    const aside = document.querySelector('${pipSelector}');
+    const maxBtn = aside?.querySelector('button[aria-label="Expand preview"], button[aria-label="Expandir vista previa"]');
+    if (maxBtn) maxBtn.click();
+    return true;
+  `);
+  await sleep(250);
+
+  const isExpanded = await evaluate(`
+    const aside = document.querySelector('${pipSelector}');
+    return Boolean(aside?.querySelector('button[aria-label="Minimize preview"], button[aria-label="Minimizar vista previa"]'));
+  `);
+  assert.ok(isExpanded, 'El botón de expandir debe restaurar el panel flotante');
+
+  // 5. Probar ocultamiento automático al volver a ver el visor principal
+  await evaluate(`window.scrollTo({ top: 0, behavior: 'instant' }); return true;`);
+  await sleep(500);
+
+  const hiddenAtTop = await evaluate(`
+    const el = document.querySelector('${pipSelector}');
     return Boolean(el && !el.classList.contains('opacity-100'));
   `);
-  assert.ok(isClosed, 'El botón de cerrar debe ocultar la vista flotante y desfijarla');
+  assert.ok(hiddenAtTop, 'La vista previa debe ocultarse automáticamente cuando el visor principal vuelve a estar visible');
 
-  // 5. Probar auto-cierre tras inactividad (sin Pin)
-  // Tocar de nuevo el slider
-  await evaluate(`
-    const slider = document.querySelector('input[type="range"]');
-    if (slider) {
-      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    return true;
-  `);
-  await sleep(300);
-
-  const reappeared = await evaluate(`
-    const el = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"]');
-    return Boolean(el && el.classList.contains('opacity-100'));
-  `);
-  assert.ok(reappeared, 'La vista previa debe reaparecer al interactuar de nuevo');
-
-  // Soltar slider sin fijar
-  await evaluate(`
-    const slider = document.querySelector('input[type="range"]');
-    if (slider) {
-      slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-    }
-    return true;
-  `);
-
-  // Esperar 4s (> 3.5s de inactividad)
-  await sleep(4000);
-
-  const autoClosed = await evaluate(`
-    const el = document.querySelector('aside[aria-label="Vista previa flotante con enfoque anatómico"]');
-    return Boolean(el && !el.classList.contains('opacity-100'));
-  `);
-  assert.ok(autoClosed, 'La vista previa no fijada debe auto-ocultarse suavemente tras 3.5s de inactividad');
-
-  console.log('PASS: Auto-cierre de 3.5s tras inactividad verificado con éxito.');
   console.log('PASS: FloatingFocusPreview cumple todos los criterios en navegador real.');
 } finally {
   socket?.close();

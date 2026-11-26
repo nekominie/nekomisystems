@@ -10,12 +10,32 @@ import { REFERENCE_OBJECTS } from '../three/ReferenceObjectsBuilder';
 import BodyContextInfo from './BodyContextInfo.vue';
 import { BODY_REFERENCE, resolveBodyProfile } from '../utils/bodyProfile';
 import type { DickifierModel } from '../types/dickifier';
+import { modelDetails } from '../services/communityApi';
+import { useAuthStore } from '../stores/useAuthStore';
+import { errorMessage } from '../services/api';
 import { buildModelFromDetail } from '../utils/communityModel';
 import { cylindricalVolume, nominalWidth } from '../utils/modelMetrics';
 import { NORMAL_REFERENCES, percentileOf } from '../utils/statistics';
 import { ExternalLink, Download, Activity, Eye, EyeOff } from 'lucide-vue-next';
 
 const studio = useDickifierStore();
+const authStore = useAuthStore();
+const importingCloud = ref(false);
+let cloudController: AbortController | null = null;
+let codeController: AbortController | null = null;
+async function importCloud(id: string) {
+  if (importingCloud.value) return;
+  importingCloud.value = true;
+  cloudController?.abort();
+  cloudController = new AbortController();
+  try { await studio.importCloudModel(id, cloudController.signal); }
+  catch (error) { notice.value = errorMessage(error); }
+  finally { importingCloud.value = false; }
+}
+async function cloudPage(delta: number) {
+  try { await authStore.loadUserModels(authStore.userModelsPage + delta); }
+  catch (error) { notice.value = errorMessage(error); }
+}
 const comparator = useComparatorStore();
 const themeStore = useThemeStore();
 const i18nStore = useI18nStore();
@@ -103,15 +123,12 @@ async function importByCode() {
   }
   const code = raw.startsWith('#') ? raw.slice(1).trim() : raw;
   importingCode.value = true;
+  codeController?.abort();
+  codeController = new AbortController();
+  const signal = codeController.signal;
   try {
-    const res = await fetch(`/api/dickifier/models/${encodeURIComponent(code)}`);
-    if (!res.ok) {
-      if (res.status === 404) {
-        throw new Error(t('comparator.codeNotFound', { code }));
-      }
-      throw new Error(t('comparator.codeFetchError'));
-    }
-    const data = await res.json();
+    const data = await modelDetails.load(code, signal);
+    if (signal.aborted) return;
     const importedModel = buildModelFromDetail(data);
     const added = comparator.addModel(importedModel);
     if (added) {
@@ -176,6 +193,8 @@ onMounted(() => {
   }
 });
 onUnmounted(() => {
+  cloudController?.abort();
+  codeController?.abort();
   resizeObserver?.disconnect(); intersectionObserver?.disconnect();
   manager?.dispose(); manager = null;
 });
@@ -183,6 +202,16 @@ onUnmounted(() => {
 
 <template>
   <section class="min-w-0 space-y-5" aria-label="The Comparator 2.0">
+    <section v-if="authStore.isAuthenticated" class="panel space-y-3 p-5" :aria-label="i18nStore.locale === 'es' ? 'Biblioteca en la nube' : 'Cloud library'">
+      <h3>{{ i18nStore.locale === 'es' ? 'Mis publicaciones en la nube' : 'My cloud publications' }}</h3>
+      <p class="text-xs">{{ i18nStore.locale === 'es' ? 'Importa un modelo para guardarlo en tu biblioteca local.' : 'Import a model to save it in your local library.' }}</p>
+      <button v-for="model in authStore.userModels" :key="model.id" class="secondary-button mr-2" :disabled="importingCloud" @click="importCloud(model.id)">{{ model.name }}</button>
+      <nav class="flex gap-3" :aria-label="i18nStore.locale === 'es' ? 'Páginas de mi biblioteca' : 'My library pages'">
+        <button class="secondary-button" :disabled="authStore.userModelsPage <= 1" @click="cloudPage(-1)">{{ t('common.back') }}</button>
+        <span>{{ authStore.userModelsPage }} / {{ Math.max(1, authStore.userModelsTotalPages) }}</span>
+        <button class="secondary-button" :disabled="authStore.userModelsPage >= authStore.userModelsTotalPages" @click="cloudPage(1)">{{ i18nStore.locale === 'es' ? 'Siguiente' : 'Next' }}</button>
+      </nav>
+    </section>
     <div class="panel space-y-5 p-5">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div>

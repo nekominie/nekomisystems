@@ -525,7 +525,7 @@ export const en = {
     registerTitle: 'Create Pseudonymous Account',
     username: 'Username / Pseudonym',
     usernamePlaceholder: 'e.g. bio_researcher',
-    password: 'Password (min. 6 characters)',
+    password: 'Password',
     email: 'Email (optional)',
     emailPlaceholder: 'For account recovery',
     loginButton: 'Sign In',

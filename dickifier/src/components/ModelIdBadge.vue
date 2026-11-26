@@ -134,51 +134,15 @@ async function copyContinueOnOtherDeviceLink() {
   isGeneratingDeviceLink.value = true;
 
   try {
-    let targetId = currentModel.value.id;
-    let token = authStore.getEditToken(targetId);
-
-    if (authStore.isAuthenticated) {
-      await store.syncAccountWorkspace();
-    } else if (!token) {
-      // Si el usuario es anónimo y el modelo aún no tiene editToken,
-      // lo registramos en la nube para obtener su token de edición.
-      const payload = {
-        name: currentModel.value.name.trim() || 'Modelo sin nombre',
-        lengthCm: Number(currentModel.value.dimensions.length.toFixed(1)),
-        girthCm: Number(currentModel.value.dimensions.girth.toFixed(1)),
-        curvatureDirection: currentModel.value.curvature.direction,
-        curvatureDegrees: currentModel.value.curvature.degrees,
-        anatomyPayload: currentModel.value,
-      };
-
-      const res = await fetch('/api/dickifier/models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        targetId = data.id;
-        token = data.editToken;
-        if (token) {
-          authStore.saveAnonymousToken(data.id, token);
-        }
-        store.currentModel.id = data.id;
-        store.recordPublishedSnapshot(store.currentModel);
-        await store.saveModel();
-      }
+    if (!authStore.isAuthenticated) {
+      authStore.openAuthModal();
+      return;
     }
-
+    if (!await store.syncAccountWorkspace()) return;
     const baseUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}`
-      : '';
-    const query = new URLSearchParams();
-    query.set('model', targetId);
-    if (token) {
-      query.set('token', token);
-    }
-    const fullLink = `${baseUrl}?${query.toString()}`;
+      ? window.location.origin + window.location.pathname : '';
+    // The account restores its private draft after login. Never put edit credentials in URLs.
+    const fullLink = baseUrl;
 
     const ok = await copyTextToClipboard(fullLink);
     if (ok) {
