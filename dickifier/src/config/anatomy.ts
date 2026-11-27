@@ -10,6 +10,24 @@ export const DEFAULT_ANATOMY: AnatomySections = {
   skin: { toneHex: '#d59e72', glansColorHex: '#bf7c88', roughness: 0.55, organicNoise: 0.3, veinIntensity: 0.3, veinBlur: 0.5, customVeinTexture: null, veinTextureType: 'normal', veinHeightTexture: null, veinMapBlur: 2 },
 };
 
+export interface SkinTonePreset {
+  id: string;
+  labelEs: string;
+  labelEn: string;
+  toneHex: string;
+  glansColorHex: string;
+}
+
+export const SKIN_TONE_PRESETS: readonly SkinTonePreset[] = [
+  { id: 'porcelain', labelEs: 'Claro rosado', labelEn: 'Fair cool', toneHex: '#f1c6b8', glansColorHex: '#dc8d99' },
+  { id: 'ivory',     labelEs: 'Claro cálido', labelEn: 'Light warm', toneHex: '#e6b898', glansColorHex: '#cf828d' },
+  { id: 'honey',     labelEs: 'Dorado medio', labelEn: 'Medium honey', toneHex: '#d59e72', glansColorHex: '#bf7c88' },
+  { id: 'olive',     labelEs: 'Oliva / Bronceado', labelEn: 'Olive tan', toneHex: '#be845b', glansColorHex: '#a56774' },
+  { id: 'caramel',   labelEs: 'Moreno cálido', labelEn: 'Warm brown', toneHex: '#9c6442', glansColorHex: '#8d5360' },
+  { id: 'chestnut',  labelEs: 'Castaño profundo', labelEn: 'Deep chestnut', toneHex: '#73452d', glansColorHex: '#6c3e48' },
+  { id: 'ebony',     labelEs: 'Oscuro intenso', labelEn: 'Deep dark', toneHex: '#4a2b1c', glansColorHex: '#512d36' },
+];
+
 export interface SliderControl {
   key: string;
   label: string;

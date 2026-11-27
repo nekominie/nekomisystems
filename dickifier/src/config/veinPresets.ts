@@ -1,4 +1,22 @@
 export const VEIN_CANVAS = { width: 1024, height: 512 };
+
+export function getVeinCanvasSize(lengthCm: number, girthCm: number, glansLengthRatio: number): { width: number; height: number } {
+  const safeLength = Number.isFinite(lengthCm) && lengthCm > 0 ? lengthCm : 13.5;
+  const safeGirth = Number.isFinite(girthCm) && girthCm > 0 ? girthCm : 11.5;
+  const safeGlans = Number.isFinite(glansLengthRatio) ? Math.max(0.05, Math.min(0.6, glansLengthRatio)) : 0.2;
+  const shaftLength = Math.max(0.5, safeLength * (1 - safeGlans));
+  const aspect = Math.max(0.35, Math.min(3.0, safeGirth / shaftLength));
+  if (aspect >= 1) {
+    return {
+      width: 1024,
+      height: Math.max(256, Math.min(1024, Math.round(1024 / aspect / 2) * 2)),
+    };
+  }
+  return {
+    width: Math.max(256, Math.min(1024, Math.round(1024 * aspect / 2) * 2)),
+    height: 1024,
+  };
+}
 export const VEIN_PRESETS = [
   { id: 'minimal', label: 'Mínimo / Fisiológico liso' },
   { id: 'dorsal', label: 'Vena dorsal central' },

@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia';
 import AnatomySlider from './AnatomySlider.vue';
 import BodyProfilePanel from './BodyProfilePanel.vue';
 import VeinStudioModal from './VeinStudioModal.vue';
-import { CATEGORY_CONTROLS, CATEGORY_LABELS } from '../config/anatomy';
+import { CATEGORY_CONTROLS, CATEGORY_LABELS, SKIN_TONE_PRESETS, type SkinTonePreset } from '../config/anatomy';
 import { getFocusZoneForControl, type AnatomyCategory, type AnatomyCurvature, type FocusZone } from '../types/dickifier';
 import { useDickifierStore } from '../stores/useDickifierStore';
 import { useI18nStore } from '../stores/useI18nStore';
@@ -37,6 +37,18 @@ const directions = computed<{ value: AnatomyCurvature['direction']; label: strin
   { value: 'left', label: t('badge.directions.left') },
   { value: 'right', label: t('badge.directions.right') },
 ]);
+
+function isSkinPresetActive(preset: SkinTonePreset) {
+  const skin = currentModel.value.skin;
+  return skin.toneHex.toLowerCase() === preset.toneHex.toLowerCase()
+    && skin.glansColorHex.toLowerCase() === preset.glansColorHex.toLowerCase();
+}
+
+function applySkinPreset(preset: SkinTonePreset) {
+  onInteractionStart('toneHex');
+  store.updateSkin({ toneHex: preset.toneHex, glansColorHex: preset.glansColorHex });
+  onInteractionEnd();
+}
 
 function onInteractionStart(key: string) {
   const zone = getFocusZoneForControl(category.value, key);
@@ -123,19 +135,44 @@ function selectCategory(item: AnatomyCategory) {
           </label>
           <p class="text-xs leading-relaxed text-slate-500 dark:text-slate-400">La cobertura va de retraído (0) a cubierto (1). En modelos circuncidados permanece en 0.</p>
         </template>
-        <div v-if="category === 'skin'" class="grid grid-cols-2 gap-3">
-          <label class="space-y-2 text-xs text-slate-700 dark:text-slate-300">{{ t('inspector.skinTone') }}
-            <input type="color" :value="currentModel.skin.toneHex" class="color-input"
-              @focus="onInteractionStart('toneHex')"
-              @input="onInteractionStart('toneHex'); store.updateSkin({ toneHex: ($event.target as HTMLInputElement).value })"
-              @blur="onInteractionEnd" />
-          </label>
-          <label class="space-y-2 text-xs text-slate-700 dark:text-slate-300">{{ t('inspector.glansColor') }}
-            <input type="color" :value="currentModel.skin.glansColorHex" class="color-input"
-              @focus="onInteractionStart('glansColorHex')"
-              @input="onInteractionStart('glansColorHex'); store.updateSkin({ glansColorHex: ($event.target as HTMLInputElement).value })"
-              @blur="onInteractionEnd" />
-          </label>
+        <div v-if="category === 'skin'" class="space-y-4">
+          <div class="space-y-2">
+            <span class="block text-xs text-slate-700 dark:text-slate-300">{{ t('inspector.skinPresets') }}</span>
+            <div class="flex flex-wrap gap-2.5" role="group" :aria-label="t('inspector.skinPresets')">
+              <button
+                v-for="preset in SKIN_TONE_PRESETS"
+                :key="preset.id"
+                type="button"
+                class="relative size-8 rounded-full border border-slate-300 dark:border-slate-700 transition hover:scale-105 focus:outline-none"
+                :class="isSkinPresetActive(preset) ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-900' : ''"
+                :style="{ backgroundColor: preset.toneHex }"
+                :title="i18nStore.locale === 'es' ? preset.labelEs : preset.labelEn"
+                :aria-label="i18nStore.locale === 'es' ? preset.labelEs : preset.labelEn"
+                :aria-pressed="isSkinPresetActive(preset)"
+                @click="applySkinPreset(preset)"
+              >
+                <span
+                  class="absolute bottom-0.5 right-0.5 size-2.5 rounded-full border border-white/80 dark:border-slate-950/80 shadow-xs"
+                  :style="{ backgroundColor: preset.glansColorHex }"
+                  aria-hidden="true"
+                ></span>
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="space-y-2 text-xs text-slate-700 dark:text-slate-300">{{ t('inspector.skinTone') }}
+              <input type="color" :value="currentModel.skin.toneHex" class="color-input"
+                @focus="onInteractionStart('toneHex')"
+                @input="onInteractionStart('toneHex'); store.updateSkin({ toneHex: ($event.target as HTMLInputElement).value })"
+                @blur="onInteractionEnd" />
+            </label>
+            <label class="space-y-2 text-xs text-slate-700 dark:text-slate-300">{{ t('inspector.glansColor') }}
+              <input type="color" :value="currentModel.skin.glansColorHex" class="color-input"
+                @focus="onInteractionStart('glansColorHex')"
+                @input="onInteractionStart('glansColorHex'); store.updateSkin({ glansColorHex: ($event.target as HTMLInputElement).value })"
+                @blur="onInteractionEnd" />
+            </label>
+          </div>
         </div>
         <AnatomySlider v-for="control in controls" :id="`${category}-${control.key}`" :key="`${category}-${control.key}`"
           :control="control" :model-value="Number(values[control.key])"

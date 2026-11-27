@@ -154,6 +154,7 @@ export const es = {
     circumcisionStatus: 'Estado de circuncisión',
     circumcisedYes: 'Circuncidado (sin prepucio)',
     circumcisedNo: 'Con prepucio (cobertura ajustable)',
+    skinPresets: 'Tonos predeterminados',
     skinTone: 'Tono dérmico general',
     glansColor: 'Coloración del glande',
     vascularRelief: 'Relieve vascular dérmico',

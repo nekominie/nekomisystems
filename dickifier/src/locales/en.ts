@@ -154,6 +154,7 @@ export const en = {
     circumcisionStatus: 'Circumcision status',
     circumcisedYes: 'Circumcised (no foreskin)',
     circumcisedNo: 'Intact (adjustable foreskin)',
+    skinPresets: 'Skin tone presets',
     skinTone: 'Overall skin tone',
     glansColor: 'Glans coloration',
     vascularRelief: 'Dermal vascular relief',

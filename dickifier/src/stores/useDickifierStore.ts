@@ -353,11 +353,8 @@ export const useDickifierStore = defineStore('dickifier', {
       }
     },
     async saveModel(): Promise<boolean> {
-      const cleanName = this.currentModel.name.trim() || 'Modelo sin nombre';
-      if (this.currentModel.name !== cleanName) {
-        this.currentModel.name = cleanName;
-      }
       const snapshot = clone(this.currentModel);
+      snapshot.name = this.currentModel.name.trim() || 'Modelo sin nombre';
       persistActiveDraft(snapshot);
       const revision = ++this.repositoryRevision;
       this.storagePending++;

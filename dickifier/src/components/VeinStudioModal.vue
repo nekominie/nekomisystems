@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useDickifierStore } from '../stores/useDickifierStore';
-import { VEIN_CANVAS, stampVeinPreset } from '../config/veinPresets';
+import { getVeinCanvasSize, stampVeinPreset } from '../config/veinPresets';
 import { blurHeightCanvas, generateNormalTexture } from '../three/NormalMapGenerator';
 import { isRasterDataUrl } from '../utils/modelValidation';
 import {
@@ -49,6 +49,19 @@ let alive = true;
 let previousOverflow = '';
 let previousFocus: HTMLElement | null = null;
 
+const canvasSize = computed(() =>
+  getVeinCanvasSize(
+    store.currentModel.dimensions.length,
+    store.currentModel.dimensions.girth,
+    store.currentModel.glans.length,
+  ),
+);
+const previewSize = computed(() => ({
+  width: Math.max(64, Math.round(canvasSize.value.width / 4)),
+  height: Math.max(64, Math.round(canvasSize.value.height / 4)),
+}));
+const marginY = computed(() => Math.max(12, Math.round(canvasSize.value.height * 0.046875)));
+
 const canvasTransformStyle = computed(() => ({
   transform: `translate3d(${pan.value.x}px, ${pan.value.y}px, 0) scale(${zoom.value})`,
   transformOrigin: 'center center',
@@ -60,7 +73,8 @@ function context() {
   return value;
 }
 function remember() {
-  const image = context().getImageData(0, 0, VEIN_CANVAS.width, VEIN_CANVAS.height);
+  const { width, height } = canvasSize.value;
+  const image = context().getImageData(0, 0, width, height);
   history.splice(historyIndex.value + 1);
   history.push(image);
   if (history.length > 8) history.shift();
@@ -72,10 +86,11 @@ function queuePreview() {
     previewTimer = null;
     if (!drawing.value || !preview.value || !alive) return;
     try {
-      const small = document.createElement('canvas'); small.width = 256; small.height = 128;
-      small.getContext('2d')!.drawImage(drawing.value, 0, 0, 256, 128);
+      const { width: pw, height: ph } = previewSize.value;
+      const small = document.createElement('canvas'); small.width = pw; small.height = ph;
+      small.getContext('2d')!.drawImage(drawing.value, 0, 0, pw, ph);
       const texture = generateNormalTexture(small, blur.value / 4, 8);
-      preview.value.getContext('2d')?.drawImage(texture.image as HTMLCanvasElement, 0, 0);
+      preview.value.getContext('2d')?.drawImage(texture.image as HTMLCanvasElement, 0, 0, pw, ph);
       texture.dispose();
     } catch (cause) { error.value = cause instanceof Error ? cause.message : 'No se pudo generar la vista previa.'; }
   }, 80);
@@ -103,17 +118,21 @@ function undo(delta: number) {
 }
 function point(event: PointerEvent) {
   const rect = drawing.value!.getBoundingClientRect();
-  return { x: (event.clientX - rect.left) / rect.width * VEIN_CANVAS.width,
-    y: Math.max(24, Math.min(VEIN_CANVAS.height - 24, (event.clientY - rect.top) / rect.height * VEIN_CANVAS.height)) };
+  const { width, height } = canvasSize.value;
+  const padY = marginY.value;
+  return { x: (event.clientX - rect.left) / rect.width * width,
+    y: Math.max(padY, Math.min(height - padY, (event.clientY - rect.top) / rect.height * height)) };
 }
 function stroke(event: PointerEvent) {
   const next = point(event), ctx = context();
-  ctx.save(); ctx.beginPath(); ctx.rect(0, 24, VEIN_CANVAS.width, VEIN_CANVAS.height - 48); ctx.clip();
+  const { width, height } = canvasSize.value;
+  const padY = marginY.value;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, padY, width, height - padY * 2); ctx.clip();
   ctx.lineWidth = brushSize.value * (event.pointerType === 'pen' ? Math.max(0.2, event.pressure) : 1);
   ctx.lineCap = ctx.lineJoin = 'round';
   ctx.globalAlpha = tool.value === 'eraser' ? 1 : opacity.value;
   ctx.strokeStyle = tool.value === 'eraser' ? '#000' : '#fff';
-  for (const offset of [-VEIN_CANVAS.width, 0, VEIN_CANVAS.width]) {
+  for (const offset of [-width, 0, width]) {
     ctx.beginPath(); ctx.moveTo(previous.x + offset, previous.y);
     ctx.lineTo(next.x + offset + 0.001, next.y); ctx.stroke();
   }
@@ -175,7 +194,7 @@ function pointerDown(event: PointerEvent) {
   }
 
   if (activePointer === null && !isGesturing) {
-    preStrokeImage = context().getImageData(0, 0, VEIN_CANVAS.width, VEIN_CANVAS.height);
+    preStrokeImage = context().getImageData(0, 0, canvasSize.value.width, canvasSize.value.height);
     preStrokeDirty = dirty.value;
     activePointer = event.pointerId;
     previous = point(event);
@@ -273,7 +292,7 @@ onMounted(async () => {
       await new Promise<void>((resolve, reject) => {
         const image = new Image();
         image.onload = () => {
-          if (alive) context().drawImage(image, 0, 0, VEIN_CANVAS.width, VEIN_CANVAS.height);
+          if (alive) context().drawImage(image, 0, 0, canvasSize.value.width, canvasSize.value.height);
           resolve();
         };
         image.onerror = () => reject(new Error('No se pudo recuperar el dibujo anterior. Puedes crear uno nuevo sin alterar el modelo hasta aplicar.'));
@@ -329,8 +348,9 @@ onUnmounted(() => {
             </div>
             <div ref="viewportBox" class="relative overflow-hidden rounded-xl border border-slate-700 touch-none bg-black" @wheel.prevent="handleWheel">
               <div class="relative w-full will-change-transform" :class="{ 'cursor-grab active:cursor-grabbing': tool === 'pan' }" :style="canvasTransformStyle">
-                <canvas ref="drawing" :width="VEIN_CANVAS.width" :height="VEIN_CANVAS.height" class="block aspect-[2/1] w-full touch-none bg-black"
-                  data-testid="vein-drawing" aria-label="Lienzo vascular de 1024 por 512 píxeles. Usa el puntero para dibujar."
+                <canvas ref="drawing" :width="canvasSize.width" :height="canvasSize.height" class="block w-full touch-none bg-black"
+                  :style="{ aspectRatio: `${canvasSize.width} / ${canvasSize.height}` }"
+                  data-testid="vein-drawing" :aria-label="`Lienzo vascular de ${canvasSize.width} por ${canvasSize.height} píxeles. Usa el puntero para dibujar.`"
                   @pointerdown.prevent="pointerDown" @pointermove.prevent="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @lostpointercapture="pointerUp"></canvas>
                 <div class="pointer-events-none absolute inset-0" aria-hidden="true">
                   <span v-for="position in [25, 50, 75]" :key="position" class="absolute inset-y-0 border-l border-dashed" :class="position === 50 ? 'border-indigo-400/35' : 'border-slate-600/25'" :style="{ left: `${position}%` }"></span>
@@ -343,8 +363,9 @@ onUnmounted(() => {
           </section>
           <aside class="rounded-xl border border-slate-800 p-3">
             <h3 class="text-xs font-semibold text-indigo-200">Normal map · vista previa</h3>
-            <canvas ref="preview" width="256" height="128" class="mt-3 block aspect-[2/1] w-full rounded-md bg-[#8080ff]" data-testid="vein-preview" aria-label="Miniatura RGB de las normales generadas"></canvas>
-            <p class="mt-3 text-[10px] leading-6 text-slate-400">Miniatura reducida para dibujar con fluidez. Aplicar genera el mapa completo de 1024 × 512.</p>
+            <canvas ref="preview" :width="previewSize.width" :height="previewSize.height" class="mt-3 block w-full rounded-md bg-[#8080ff]"
+              :style="{ aspectRatio: `${canvasSize.width} / ${canvasSize.height}` }" data-testid="vein-preview" aria-label="Miniatura RGB de las normales generadas"></canvas>
+            <p class="mt-3 text-[10px] leading-6 text-slate-400">Miniatura reducida para dibujar con fluidez. Aplicar genera el mapa completo de {{ canvasSize.width }} × {{ canvasSize.height }}.</p>
             <p class="mt-2 text-[10px] leading-6 text-slate-500">El mapa modifica la iluminación de la superficie, no la silueta ni las medidas anatómicas.</p>
           </aside>
         </div>

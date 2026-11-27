@@ -247,7 +247,7 @@ export class DermalMaterials {
         if (kind === 'height') {
           const image = texture.image as HTMLImageElement;
           const canvas = document.createElement('canvas');
-          const ratio = Math.min(1, 1024 / image.width, 512 / image.height);
+          const ratio = Math.min(1, 1024 / Math.max(image.width, image.height, 1));
           canvas.width = Math.max(1, Math.round(image.width * ratio));
           canvas.height = Math.max(1, Math.round(image.height * ratio));
           const context = canvas.getContext('2d');
